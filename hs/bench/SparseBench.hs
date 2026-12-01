@@ -5,7 +5,7 @@
 -- inside each.
 --
 -- This is the dynamecs counterpart of the {@code sparse-*} rows in
--- {@code rust/ecs_bench/RESULTS.md}. Same shape as hecs' workload: 10000 entities,
+-- {@code results/RESULTS.md}. Same shape as hecs' workload: 10000 entities,
 -- a fraction of which have both components, two {@code f32} per component.
 --
 -- The world is modelled the way an archetype ECS really stores it: entities with
@@ -93,5 +93,5 @@ main = do
         xs -> map read xs
   putStrLn "dynamecs broad-phase + SimdLanes, 10000 entities, pos+vel query:"
   mapM_ runPct pcts
-  putStrLn "  reference (rust/ecs_bench RESULTS.md, hecs 0.11):"
+  putStrLn "  reference (rust/src/scen RESULTS.md, hecs 0.11):"
   putStrLn "    sparse-1 0.685  sparse-10 0.493  sparse-50 0.545  sparse-90 0.541  sparse-100 0.532"

@@ -12,7 +12,7 @@ pub mod specs_scen;
 
 use common::Report;
 
-/// `ecs_bench scen <framework> <scenario>`
+/// `ecs-benchmark <framework> <scenario>`
 pub fn run(framework: &str, scenario: &str) {
     let reps = common::update_reps();
     let r = dispatch(framework, scenario, reps);

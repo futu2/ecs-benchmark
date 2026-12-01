@@ -3,9 +3,9 @@
 //! Usage:
 //!
 //! ```text
-//! ecs-comparison <framework> <scenario>
-//! ecs-comparison hecs sparse-100
-//! ecs-comparison baseline shapes-f32x4
+//! ecs-benchmark <framework> <scenario>
+//! ecs-benchmark hecs sparse-100
+//! ecs-benchmark baseline shapes-f32x4
 //! ```
 //!
 //! One scenario per process is deliberate: a binary carrying several scenarios
@@ -29,7 +29,7 @@ fn main() {
     match (args.first(), args.get(1)) {
         (Some(fw), Some(sc)) => scen::run(fw, sc),
         _ => {
-            eprintln!("usage: ecs-comparison <framework> <scenario>");
+            eprintln!("usage: ecs-benchmark <framework> <scenario>");
             eprintln!();
             eprintln!("frameworks: baseline hecs bevy shipyard specs");
             eprintln!("scenarios:  sparse-<pct>  shapes-f32x<N>  random-access");

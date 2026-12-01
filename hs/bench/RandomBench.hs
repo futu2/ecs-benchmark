@@ -6,7 +6,7 @@
 -- This is the scenario where ECS designs look worst, because reaching one
 -- entity's component costs an indirection that bulk iteration amortises away.
 -- Compare hecs (14.33 ns/lookup) and a bare array (0.698 ns) in
--- rust/ecs_bench/RESULTS.md.
+-- results/RESULTS.md.
 --
 -- dynamecs' sparse set stores @entity -> slot@ directly, so a lookup is two
 -- array reads. hecs needs @entity -> archetype@ plus @archetype -> offset@,

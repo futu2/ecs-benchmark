@@ -48,7 +48,7 @@ build_rust() {
   esac
 
   (cd rust && "${CARGO:-cargo}" build --release) || return 1
-  echo "   rust/target/release/ecs-comparison"
+  echo "   rust/target/release/ecs-benchmark"
 }
 
 build_hs() {

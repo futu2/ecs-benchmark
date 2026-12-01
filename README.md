@@ -1,4 +1,4 @@
-# ECS comparison
+# ECS benchmark
 
 Cross-framework benchmark: five Rust ECS libraries and dynamecs, measured the
 same way, in one repo.

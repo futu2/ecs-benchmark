@@ -15,7 +15,7 @@
 --   * 'cmapV laneAdd' - vectorised addition, one @addps@ per two entities
 --   * 'cmap'     — an arbitrary transform, necessarily scalar
 --
--- Compare with rust/ecs_bench/RESULTS.md: hecs 0.264 ns/visited on the same
+-- Compare with results/RESULTS.md: hecs 0.264 ns/visited on the same
 -- workload, shipyard 1.169, bevy 2.349.
 module Main (main) where
 
@@ -95,5 +95,5 @@ main = do
                    [] -> error "no archetypes"
   x <- readStore p0 0 0
   printf "  checksum: pos[0] = %.1f\n" (x :: Float)
-  putStrLn "  reference (same workload, rust/ecs_bench/RESULTS.md):"
+  putStrLn "  reference (same workload, results/RESULTS.md):"
   putStrLn "    hecs 0.264   shipyard 1.169   bevy 2.349   specs 12.60"

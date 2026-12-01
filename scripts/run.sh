@@ -45,13 +45,13 @@ best_of() {
   if [ -z "$best" ]; then echo "|n/a|n/a|n/a|n/a"; else echo "$best"; fi
 }
 
-RUST_BIN=rust/target/release/ecs-comparison
+RUST_BIN=rust/target/release/ecs-benchmark
 HS_BIN=hs/build
 
 rust_frameworks="baseline hecs bevy shipyard specs legion flecs"
 scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000 scale-4000000 scale-16000000 scale-32000000 scale-64000000"
-# `parallel` is a pseudo-framework on the Rust side: `ecs-comparison parallel
-# bevy` rather than `ecs-comparison bevy parallel`. Listed separately so the
+# `parallel` is a pseudo-framework on the Rust side: `ecs-benchmark parallel
+# bevy` rather than `ecs-benchmark bevy parallel`. Listed separately so the
 # scenario loop stays uniform.
 parallel_frameworks="baseline bevy shipyard"
 

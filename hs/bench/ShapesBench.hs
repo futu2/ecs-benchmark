@@ -2,9 +2,9 @@
 
 -- | Shape-generic SIMD archetype across component widths.
 --
--- Matches the `shapes-*` scenarios in rust/ecs_bench: same entity count, same
+-- Matches the `shapes-*` scenarios in rust/src/scen: same entity count, same
 -- hit rate, same two-field add. Compare against hecs' row in
--- rust/ecs_bench/RESULTS.md.
+-- results/RESULTS.md.
 --
 -- Pin the CPU; see the README's "How to measure this project".
 module Main (main) where
@@ -18,7 +18,7 @@ import System.Environment (getArgs)
 import Dynamecs.SimdLanes
 
 nEntity, reps, nRuns :: Int
-nEntity = 1000      -- the matched set: 1000 of 10000, as in ecs_bench
+nEntity = 1000      -- the matched set: 1000 of 10000, as in the sparse-10 scenario
 reps = 2000
 nRuns = 8
 
@@ -54,5 +54,5 @@ main = do
   if want "f32x2" then runOne "f32x2" lanes2 else pure ()
   if want "f32x4" then runOne "f32x4" lanes4 else pure ()
   if want "f32x8" then runOne "f32x8" lanes8 else pure ()
-  putStrLn "reference (rust/ecs_bench RESULTS.md, same workload):"
+  putStrLn "reference (rust/src/scen RESULTS.md, same workload):"
   putStrLn "  hecs 0.11    f32x2 0.481  f32x4 1.015  f32x8 1.265"

@@ -4,7 +4,7 @@
 --
 -- Reports nanoseconds per entity in one full cycle, matching the Rust driver so
 -- the numbers line up with hecs (36.60 ns/entity/cycle in
--- rust/ecs_bench/RESULTS.md).
+-- results/RESULTS.md).
 --
 -- dynamecs' equivalent of "spawn an entity with pos+vel" is to insert into both
 -- component stores; "despawn" is to delete from them. That is what the sparse
