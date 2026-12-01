@@ -1,0 +1,25 @@
+# Build output. The repository ships source, not binaries: a 1.4 GB target/
+# directory is not something anyone can review in a pull request.
+rust/target/
+hs/build/
+hs/obj/
+
+# Cargo and cabal local caches, if someone points CARGO_HOME/CABAL_DIR here
+# (the build notes in results/RESULTS.md suggest exactly that in sandboxes).
+.cargo/
+.cabal/
+dist-newstyle/
+
+# Editor and OS noise
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Scratch output: the SVG charts under results/charts/ ARE tracked, because they
+# are the deliverable and they diff cleanly. Previews rasterised for eyeballing
+# are not.
+.preview_*.png
+.nix-cache/
+.nixck/
+.ablate*/

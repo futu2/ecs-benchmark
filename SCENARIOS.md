@@ -1,0 +1,174 @@
+# Benchmark scenarios
+
+Every scenario below must be expressible in *every* framework compared, with the
+same amount of real work. If a framework cannot express one, it is reported as
+"n/a" rather than being given an easier version — that is the whole point of
+having several scenarios, and quietly simplifying one of them is how the earlier
+versions of this project produced numbers that did not survive scrutiny.
+
+## Two kinds of "n/a"
+
+The tables carry two sorts of missing cell, and conflating them makes `n/a`
+uninformative. Both are reported the same way, but they mean different things:
+
+**API limitation** — the library has no way to express the workload:
+`specs` on `random-access` (no by-id lookup) and `flecs` on `many-archetypes`
+(no one-component filter). Nothing can be done short of adding the API.
+
+**Hard cap** — the scenario asks for more entities than the library can
+address: `specs` on `scale-32000000`/`scale-64000000` (hibitset tops out at
+2^24; 16 777 216 works, 16 777 217 panics) and `flecs` on `scale-64000000`
+(SIGSEGV; 32 M is fine). These are not "not implemented" — they are
+"cannot be done at this size", and the fix is either an upstream change or a
+notation that the point is out of range.
+
+## Reporting
+
+All figures are **nanoseconds per entity actually touched**, not per entity in
+the world. A scenario that visits 1000 of 10000 entities divides by 1000.
+
+Two phases are reported separately, because they answer different questions:
+
+- `build` — spawn the world once. Dominated by allocation and index updates.
+- `update` — repeat the query N times on an already-built world. Dominated by
+  memory access and loop quality.
+
+Mixing them (as some ECS benchmarks do) hides the fact that a framework can be
+fast at one and slow at the other.
+
+## The six scenarios
+
+### 1. `dense` — the standard pos_vel workload
+
+10000 entities, every 10th also has a velocity, so 1000 are visited. Two `f32`
+per component, two adds per entity. This is `lschmierer/ecs_bench`'s workload
+and the only one earlier revisions of this project measured.
+
+Purpose: the baseline everyone reports, so results are comparable to the
+published benchmark.
+
+### 2. `sparse-<pct>` — hit rate
+
+Same 10000 entities, but the fraction that have both components varies:
+`sparse-1` (1%, 100 visited), `sparse-10` (the dense case), `sparse-50`,
+`sparse-90`, `sparse-100`.
+
+Purpose: exposes per-query setup cost versus per-entity cost. A framework with
+expensive query construction wins at 90% and loses at 1%; one that iterates
+archetypes without scanning loses at 1% if its archetype list is long. This is
+the scenario that distinguishes archetype from sparse-set designs.
+
+### 3. `shapes` — component sizes other than two floats
+
+Several sub-cases, each a different component shape:
+
+- `shapes-f32x2` — `(f32, f32)`, 8 bytes (the dense case)
+- `shapes-f32x4` — four `f32`, 16 bytes
+- `shapes-f32x8` — eight `f32`, 32 bytes
+- `shapes-f64x2` — two `f64`, 16 bytes
+
+Purpose: SIMD width matters. dynamecs' 128-bit `addps` moves two entities per
+instruction for `f32x2`, but needs two instructions for `f32x4`; and it has no
+vector path for `f32x8` at all without AVX. A suite that only measures `f32x2`
+flatters exactly one design.
+
+### 4. `lifecycle` — spawn and despawn churn
+
+10000 entities spawned, 10% despawned, 5% respawned, repeated. Measured as a
+full cycle, reported per entity in the cycle.
+
+Purpose: tests free-list behaviour, archetype moves on component add/remove, and
+whether despawning leaves holes that later queries must skip.
+
+### 5. `many-archetypes` — fragmentation
+
+Components are attached in 8 different combinations over 8000 entities (8
+archetypes, ~1000 each). A query touches one component present in all of them.
+
+Purpose: a single-archetype benchmark cannot tell an O(archetypes) query from an
+O(1) one. Frameworks that rebuild or rescan their archetype list per query lose
+here; those that cache the matched set win.
+
+### 6. `random-access` — single-entity access
+
+100000 single-entity reads of a random component, by entity id.
+
+Purpose: the opposite of bulk iteration. Bulk-optimised layouts (arrays, SIMD)
+lose to hash/id-indexed storage here. Any claim that one design is "fastest in
+all scenarios" is refuted or supported by this scenario, not by scenario 1.
+
+## What is deliberately *not* measured
+
+- **Multi-threading.** Out of scope: dynamecs is single-threaded and comparing
+  it against a parallel framework would measure thread count, not design.
+- **Serialisation.** Not an ECS core operation.
+- **Systems scheduling / dependency graphs.** Framework-specific; no common
+  contract to compare against.
+
+## Fairness rules
+
+1. **Same data, same work.** Each framework's world is built with the same
+   entity count and the same component values.
+2. **Each framework's own query API.** No bypassing iteration by reaching into
+   private storage — that measures the layout, not the framework.
+3. **Build once, time only the query.** Except in `lifecycle`, where building is
+   the operation under test.
+4. **A checksum is read back after timing** so the loop cannot be optimised
+   away. Every scenario prints it.
+5. **CPU pinned, load checked, best of N.** See the dynamecs README's "How to
+   measure this project" for why all three are required.
+
+## Measurement hazards (found while building this suite)
+
+### The compiler version can move one column and leave the rest intact
+
+Same source, same machine, same load window, only the `rustc` differs. At 1 M
+entities, `bevy_ecs` `scale-1000000`:
+
+| rustc | bevy ns/entity | the other six frameworks |
+|---|---|---|
+| 1.95.0 | **0.533** | — |
+| 1.99.1 | 1.838 | unchanged |
+| 1.100.1 | 1.731 | unchanged |
+
+bevy's query-driven scenarios (`scale-*`, `sparse-*`) are 1.5–3.5x slower under
+1.99/1.100, while `random-access` and `lifecycle` are identical — so it is that
+one code path being miscompiled, not a general slowdown. **The failure is
+silent**: nothing in the table looks wrong, one column is just wrong by 2–3x.
+
+`scripts/build.sh` now refuses to build with anything but 1.95.x unless
+`ALLOW_ANY_RUSTC=1` is set. Any figure in this repo was measured with 1.95.0.
+
+### The world must be a function parameter, not a local in `main`
+
+Same work, same data, same binary settings, 1.8x apart:
+
+| where `hecs::World` lives | ns/visited |
+|---|---|
+| parameter of an `#[inline(never)]` fn | **0.515** |
+| local variable in `main` | 0.921 |
+
+The fast version keeps the loop counter in a register (`inc %r8`); the slow one
+reloads it from the stack every iteration (`mov 0x90(%rsp),%r8`), so every
+iteration pays two extra loads. LLVM's aliasing analysis differs between the two
+placements, and the spill is the visible consequence.
+
+**Rule: every scenario lives in its own `#[inline(never)]` function that takes
+the world by value.**
+
+### One scenario per process
+
+Related: a binary that carries all scenarios at once was measured at 0.92 while
+the same scenario alone measured 0.51. So the driver takes the scenario name on
+the command line and runs exactly one, and the comparison scripts spawn a
+process per scenario.
+
+### Pin the CPU
+
+`taskset -c N`. Without it the same binary varies by up to 4x on a shared
+machine. All figures in this suite are pinned and best-of-N.
+
+### Read the checksum back
+
+Every scenario sums a component after timing and prints it. Without that, LLVM
+deletes the loop for benchmarks that do not use their results.

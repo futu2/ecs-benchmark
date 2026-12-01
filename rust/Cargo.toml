@@ -1,0 +1,27 @@
+[package]
+name = "ecs-comparison"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# The frameworks compared. Versions pinned to what is currently published.
+hecs = "0.11"
+bevy_ecs = { version = "0.20", features = ["multi_threaded"] }
+bevy_tasks = "0.20"
+shipyard = "0.11"
+specs = { version = "0.20", features = ["shred-derive"] }
+rayon = "1"
+legion = "0.4"
+flecs = "0.1.5"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+# NOTE: do NOT add `panic = "abort"` here.
+#
+# It was present in an earlier version of this benchmark and made hecs measure
+# 0.921 ns/visited instead of 0.518 on identical source. LLVM loses unwind
+# information and spills the loop counter out of a register. Every figure
+# produced with it was too high by roughly 1.8x.

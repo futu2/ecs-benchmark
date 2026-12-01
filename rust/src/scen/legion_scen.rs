@@ -1,0 +1,437 @@
+//! legion 0.4 across the scenarios.
+//!
+//! legion is the framework the original `lschmierer/ecs_bench` comparison was
+//! built around, and it has been unmaintained since 0.4. It is included because
+//! the comparison is otherwise missing the library that set the terms.
+//!
+//! legion's `World::extend` takes an iterator of component tuples, so building a
+//! world is one bulk call rather than a spawn per entity — that is its intended
+//! fast path and what the other frameworks are being compared against.
+
+use super::common::*;
+use legion::*;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pos(pub f32, pub f32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vel(pub f32, pub f32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct P4(pub f32, pub f32, pub f32, pub f32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct V4(pub f32, pub f32, pub f32, pub f32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct P8(pub f32, pub f32, pub f32, pub f32, pub f32, pub f32, pub f32, pub f32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct V8(pub f32, pub f32, pub f32, pub f32, pub f32, pub f32, pub f32, pub f32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OnlyPos(pub f32, pub f32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tag(pub i32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Exact;
+
+// ------------------------------------------------------------------- sparse
+
+fn build_pairs(n: usize, hits: usize) -> World {
+    let mut w = World::default();
+    let pairs: Vec<(Pos, Vel)> = (0..hits).map(|i| (Pos(0.0, 0.0), Vel(1.0 + i as f32, 0.5))).collect();
+    let loners: Vec<(Pos,)> = (hits..n).map(|_| (Pos(0.0, 0.0),)).collect();
+    w.extend(pairs);
+    w.extend(loners);
+    w
+}
+
+#[inline(never)]
+pub fn sparse(mut w: World, reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    let mut ck = 0.0;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            let mut q = <(&mut Pos, &Vel)>::query();
+            for (p, v) in q.iter_mut(&mut w) {
+                p.0 += v.0;
+                p.1 += v.1;
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    let mut q = <&Pos>::query();
+    for p in q.iter(&w) {
+        ck += p.0 as f64;
+        break;
+    }
+    (best, ck)
+}
+
+pub fn run_sparse(pct: usize, reps: usize) -> Report {
+    let hits = hit_count(pct);
+    let (build_ns, w) = time_ns(|| build_pairs(WORLD, hits));
+    let (update_ns, checksum) = sparse(w, reps);
+    Report {
+        framework: "legion 0.4",
+        scenario: Box::leak(format!("sparse-{pct}").into_boxed_str()),
+        build_ns,
+        update_ns,
+        visited: hits as f64,
+        checksum,
+    }
+}
+
+// ------------------------------------------------------------------- shapes
+
+fn build_wide(n: usize, hits: usize, lanes: usize) -> World {
+    let mut w = World::default();
+    match lanes {
+        4 => {
+            let pairs: Vec<(P4, V4)> = (0..hits)
+                .map(|i| (P4(0.0, 0.0, 0.0, 0.0), V4(1.0 + i as f32, 0.5, 0.5, 0.5)))
+                .collect();
+            let loners: Vec<(P4,)> = (hits..n).map(|_| (P4(0.0, 0.0, 0.0, 0.0),)).collect();
+            w.extend(pairs);
+            w.extend(loners);
+        }
+        _ => {
+            let pairs: Vec<(P8, V8)> = (0..hits)
+                .map(|i| {
+                    (
+                        P8(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                        V8(1.0 + i as f32, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5),
+                    )
+                })
+                .collect();
+            let loners: Vec<(P8,)> = (hits..n)
+                .map(|_| (P8(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),))
+                .collect();
+            w.extend(pairs);
+            w.extend(loners);
+        }
+    }
+    w
+}
+
+#[inline(never)]
+pub fn shape2(mut w: World, reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            let mut q = <(&mut Pos, &Vel)>::query();
+            for (p, v) in q.iter_mut(&mut w) {
+                p.0 += v.0;
+                p.1 += v.1;
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    let mut q = <&Pos>::query();
+    let mut ck = 0.0;
+    for p in q.iter(&w) {
+        ck += p.0 as f64;
+        break;
+    }
+    (best, ck)
+}
+
+#[inline(never)]
+pub fn shape4(mut w: World, reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            let mut q = <(&mut P4, &V4)>::query();
+            for (p, v) in q.iter_mut(&mut w) {
+                p.0 += v.0;
+                p.1 += v.1;
+                p.2 += v.2;
+                p.3 += v.3;
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    let mut q = <&P4>::query();
+    let mut ck = 0.0;
+    for p in q.iter(&w) {
+        ck += p.0 as f64;
+        break;
+    }
+    (best, ck)
+}
+
+#[inline(never)]
+pub fn shape8(mut w: World, reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            let mut q = <(&mut P8, &V8)>::query();
+            for (p, v) in q.iter_mut(&mut w) {
+                p.0 += v.0;
+                p.1 += v.1;
+                p.2 += v.2;
+                p.3 += v.3;
+                p.4 += v.4;
+                p.5 += v.5;
+                p.6 += v.6;
+                p.7 += v.7;
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    let mut q = <&P8>::query();
+    let mut ck = 0.0;
+    for p in q.iter(&w) {
+        ck += p.0 as f64;
+        break;
+    }
+    (best, ck)
+}
+
+pub fn run_shape(name: &str, reps: usize) -> Report {
+    let hits = hit_count(10);
+    let lanes = match name {
+        "f32x2" => 2,
+        "f32x4" => 4,
+        _ => 8,
+    };
+    let (w, (update_ns, checksum)) = if lanes == 2 {
+        let w = build_pairs(WORLD, hits);
+        let r = shape2(w, reps);
+        ((), r)
+    } else {
+        let w = build_wide(WORLD, hits, lanes);
+        let r = if lanes == 4 { shape4(w, reps) } else { shape8(w, reps) };
+        ((), r)
+    };
+    let _ = w;
+    Report {
+        framework: "legion 0.4",
+        scenario: Box::leak(format!("shapes-{name}").into_boxed_str()),
+        build_ns: 0.0,
+        update_ns,
+        visited: hits as f64,
+        checksum,
+    }
+}
+
+// ------------------------------------------------------------ random-access
+
+#[inline(never)]
+pub fn random_access(w: World, ents: &[Entity], reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    let mut ck = 0.0;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        let mut acc = 0.0f32;
+        for _ in 0..reps {
+            for &e in ents {
+                if let Ok(entry) = w.entry_ref(e) {
+                    if let Ok(p) = entry.get_component::<OnlyPos>() {
+                        acc += p.0;
+                    }
+                }
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+            ck = acc as f64;
+        }
+    }
+    (best, ck)
+}
+
+pub fn run_random(reps: usize) -> Report {
+    let mut w = World::default();
+    // Non-zero component values, matching hecs/bevy/shipyard. All-zero `Pos`
+    // made the checksum sum to 0.0, which cannot distinguish "ran and read
+    // zeros" from "optimised away".
+    let data: Vec<(OnlyPos,)> = (0..RA_WORLD)
+        .map(|i| (OnlyPos(i as f32, 0.0),))
+        .collect();
+    // `World::extend` returns the ids it just created, so the entity list comes
+    // back from the insert rather than needing an iteration pass. legion 0.4 has
+    // no `iter_entities` on `World` to fall back on.
+    let ents: Vec<Entity> = w.extend(data).to_vec();
+    let shuffled = lcg_permutation(RA_WORLD, 42);
+    let selected: Vec<Entity> = shuffled.iter().map(|&i| ents[i]).collect();
+    let (update_ns, checksum) = random_access(w, &selected, reps);
+    Report {
+        framework: "legion 0.4",
+        scenario: "random-access",
+        build_ns: 0.0,
+        update_ns,
+        visited: RA_WORLD as f64,
+        checksum,
+    }
+}
+
+// ---------------------------------------------------------------- lifecycle
+
+#[inline(never)]
+pub fn lifecycle(reps: usize) -> (f64, f64) {
+    const N: usize = 10_000;
+    const DESPAWN: usize = N / 10;
+    const RESPAWN: usize = N / 20;
+
+    let mut best = f64::INFINITY;
+    let mut ck = 0.0;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        let mut acc = 0.0f64;
+        for _ in 0..reps {
+            let mut w = World::default();
+            let pairs: Vec<(Pos, Vel)> = (0..N / 2).map(|_| (Pos(0.0, 0.0), Vel(1.0, 0.5))).collect();
+            let loners: Vec<(Pos,)> = (N / 2..N).map(|_| (Pos(0.0, 0.0),)).collect();
+            let ids: Vec<Entity> = w.extend(pairs).to_vec();
+            w.extend(loners);
+            for &e in ids.iter().take(DESPAWN) {
+                w.remove(e);
+            }
+            let respawn: Vec<(Pos, Vel)> = (0..RESPAWN).map(|_| (Pos(0.0, 0.0), Vel(2.0, 0.25))).collect();
+            w.extend(respawn);
+
+            let mut q = <(&mut Pos, &Vel)>::query();
+            for (p, v) in q.iter_mut(&mut w) {
+                p.0 += v.0;
+            }
+            acc += w.len() as f64;
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+            ck = acc;
+        }
+    }
+    (best, ck)
+}
+
+pub fn run_lifecycle(reps: usize) -> Report {
+    let (update_ns, checksum) = lifecycle(reps);
+    Report {
+        framework: "legion 0.4",
+        scenario: "lifecycle",
+        build_ns: 0.0,
+        update_ns,
+        visited: WORLD as f64,
+        checksum,
+    }
+}
+
+// ------------------------------------------------------------ many-archetypes
+
+#[inline(never)]
+pub fn many_archetypes(mut w: World, reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    let mut ck = 0.0;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            let mut q = <&mut Pos>::query();
+            for p in q.iter_mut(&mut w) {
+                p.0 += 1.0;
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+            let mut q = <&Pos>::query();
+            let mut c = 0.0;
+            for p in q.iter(&w) {
+                c += p.0 as f64;
+            }
+            ck = c;
+        }
+    }
+    (best, ck)
+}
+
+pub fn run_many_archetypes(reps: usize) -> Report {
+    const N: usize = 8000;
+    const ARCH: usize = 8;
+    let mut w = World::default();
+    // legion needs homogeneous component sets per extend, so each archetype is
+    // extended separately. That is the same work the other frameworks do one
+    // spawn at a time.
+    for a in 0..ARCH {
+        let count = N / ARCH;
+        match a {
+            0 => { let v: Vec<(Pos,)> = (0..count).map(|_| (Pos(0.0, 0.0),)).collect(); w.extend(v); }
+            1 => { let v: Vec<(Pos, Vel)> = (0..count).map(|_| (Pos(0.0, 0.0), Vel(1.0, 0.5))).collect(); w.extend(v); }
+            2 => { let v: Vec<(Pos, Tag)> = (0..count).map(|_| (Pos(0.0, 0.0), Tag(1))).collect(); w.extend(v); }
+            3 => { let v: Vec<(Pos, Vel, Tag)> = (0..count).map(|_| (Pos(0.0, 0.0), Vel(1.0, 0.5), Tag(1))).collect(); w.extend(v); }
+            4 => { let v: Vec<(Pos, Exact)> = (0..count).map(|_| (Pos(0.0, 0.0), Exact)).collect(); w.extend(v); }
+            5 => { let v: Vec<(Pos, Vel, Exact)> = (0..count).map(|_| (Pos(0.0, 0.0), Vel(1.0, 0.5), Exact)).collect(); w.extend(v); }
+            6 => { let v: Vec<(Pos, Tag, Exact)> = (0..count).map(|_| (Pos(0.0, 0.0), Tag(1), Exact)).collect(); w.extend(v); }
+            _ => { let v: Vec<(Pos, Vel, Tag, Exact)> = (0..count).map(|_| (Pos(0.0, 0.0), Vel(1.0, 0.5), Tag(1), Exact)).collect(); w.extend(v); }
+        }
+    }
+    let (update_ns, checksum) = many_archetypes(w, reps);
+    Report {
+        framework: "legion 0.4",
+        scenario: "many-archetypes",
+        build_ns: 0.0,
+        update_ns,
+        visited: 8000.0,
+        checksum,
+    }
+}
+
+// -------------------------------------------------------------------- scale
+
+#[inline(never)]
+pub fn scale(mut w: World, half: usize, reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            let mut q = <(&mut Pos, &Vel)>::query();
+            for (p, v) in q.iter_mut(&mut w) {
+                p.0 += v.0;
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    let mut q = <&Pos>::query();
+    let mut ck = 0.0;
+    for p in q.iter(&w) {
+        ck += p.0 as f64;
+        break;
+    }
+    let _ = half;
+    (best, ck)
+}
+
+pub fn run_scale(n: usize) -> Report {
+    let half = n / 2;
+    let mut w = World::default();
+    let pairs: Vec<(Pos, Vel)> = (0..half).map(|_| (Pos(0.0, 0.0), Vel(1.0, 0.5))).collect();
+    let loners: Vec<(Pos,)> = (half..n).map(|_| (Pos(0.0, 0.0),)).collect();
+    w.extend(pairs);
+    w.extend(loners);
+    let reps = std::cmp::max(20, std::cmp::min(2000, 200_000_000 / std::cmp::max(1, n)));
+    let (update_ns, checksum) = scale(w, half, reps);
+    Report {
+        framework: "legion 0.4",
+        scenario: Box::leak(format!("scale-{n}").into_boxed_str()),
+        build_ns: 0.0,
+        update_ns,
+        visited: half as f64,
+        checksum,
+    }
+}

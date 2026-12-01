@@ -1,0 +1,160 @@
+//! Multi-scenario benchmark drivers. One scenario per process; see SCENARIOS.md.
+
+pub mod baseline_scen;
+pub mod bevy_scen;
+pub mod common;
+pub mod hecs_scen;
+pub mod legion_scen;
+pub mod flecs_scen;
+pub mod parallel_scen;
+pub mod shipyard_scen;
+pub mod specs_scen;
+
+use common::Report;
+
+/// `ecs_bench scen <framework> <scenario>`
+pub fn run(framework: &str, scenario: &str) {
+    let reps = common::update_reps();
+    let r = dispatch(framework, scenario, reps);
+    match r {
+        Some(report) => println!("{}", report.line()),
+        None => {
+            eprintln!("n/a: {framework}/{scenario}");
+            std::process::exit(3);
+        }
+    }
+}
+
+fn dispatch(fw: &str, sc: &str, reps: usize) -> Option<Report> {
+    let pct = |s: &str| -> Option<usize> { s.strip_prefix("sparse-")?.parse().ok() };
+
+    match fw {
+        "hecs" => {
+            if let Some(p) = pct(sc) {
+                Some(hecs_scen::run_sparse(p, reps))
+            } else if let Some(n) = sc.strip_prefix("shapes-") {
+                Some(hecs_scen::run_shape(n, reps))
+            } else if sc == "random-access" {
+                Some(hecs_scen::run_random(reps))
+            } else if sc == "lifecycle" {
+                Some(hecs_scen::run_lifecycle(reps))
+            } else if sc == "many-archetypes" {
+                Some(hecs_scen::run_many_archetypes(reps))
+            } else if let Some(n) = sc.strip_prefix("scale-") {
+                Some(hecs_scen::run_scale(n.parse().expect("scale-<n>")))
+            } else {
+                None
+            }
+        }
+        "bevy" => {
+            if let Some(p) = pct(sc) {
+                Some(bevy_scen::run_sparse(p, reps))
+            } else if let Some(n) = sc.strip_prefix("shapes-") {
+                Some(bevy_scen::run_shape(n, reps))
+            } else if sc == "random-access" {
+                Some(bevy_scen::run_random(reps))
+            } else if sc == "lifecycle" {
+                Some(bevy_scen::run_lifecycle(reps))
+            } else if sc == "many-archetypes" {
+                Some(bevy_scen::run_many_archetypes(reps))
+            } else if let Some(n) = sc.strip_prefix("scale-") {
+                Some(bevy_scen::run_scale(n.parse().expect("scale-<n>")))
+            } else {
+                None
+            }
+        }
+        "shipyard" => {
+            if let Some(p) = pct(sc) {
+                Some(shipyard_scen::run_sparse(p, reps))
+            } else if let Some(n) = sc.strip_prefix("shapes-") {
+                Some(shipyard_scen::run_shape(n, reps))
+            } else if sc == "random-access" {
+                Some(shipyard_scen::run_random(reps))
+            } else if sc == "lifecycle" {
+                Some(shipyard_scen::run_lifecycle(reps))
+            } else if sc == "many-archetypes" {
+                Some(shipyard_scen::run_many_archetypes(reps))
+            } else if let Some(n) = sc.strip_prefix("scale-") {
+                Some(shipyard_scen::run_scale(n.parse().expect("scale-<n>")))
+            } else {
+                None
+            }
+        }
+        "parallel" => {
+            match sc {
+                "bevy" => Some(parallel_scen::run_bevy_parallel(reps)),
+                "shipyard" => Some(parallel_scen::run_shipyard_parallel(reps)),
+                "baseline" => Some(parallel_scen::run_baseline_parallel(reps)),
+                _ => None,
+            }
+        }
+        "legion" => {
+            if let Some(p) = pct(sc) {
+                Some(legion_scen::run_sparse(p, reps))
+            } else if let Some(n) = sc.strip_prefix("shapes-") {
+                Some(legion_scen::run_shape(n, reps))
+            } else if sc == "random-access" {
+                Some(legion_scen::run_random(reps))
+            } else if sc == "lifecycle" {
+                Some(legion_scen::run_lifecycle(reps))
+            } else if sc == "many-archetypes" {
+                Some(legion_scen::run_many_archetypes(reps))
+            } else if let Some(n) = sc.strip_prefix("scale-") {
+                Some(legion_scen::run_scale(n.parse().expect("scale-<n>")))
+            } else {
+                None
+            }
+        }
+        "flecs" => {
+            if let Some(p) = pct(sc) {
+                Some(flecs_scen::run_sparse(p, reps))
+            } else if let Some(n) = sc.strip_prefix("shapes-") {
+                flecs_scen::run_shape(n, reps)
+            } else if sc == "random-access" {
+                Some(flecs_scen::run_random(reps))
+            } else if sc == "lifecycle" {
+                Some(flecs_scen::run_lifecycle(reps))
+            } else if sc == "many-archetypes" {
+                flecs_scen::run_many_archetypes(reps)
+            } else if let Some(n) = sc.strip_prefix("scale-") {
+                Some(flecs_scen::run_scale(n.parse().expect("scale-<n>")))
+            } else {
+                None
+            }
+        }
+        "specs" => {
+            if let Some(p) = pct(sc) {
+                Some(specs_scen::run_sparse(p, reps))
+            } else if let Some(n) = sc.strip_prefix("shapes-") {
+                Some(specs_scen::run_shape(n, reps))
+            } else if sc == "lifecycle" {
+                Some(specs_scen::run_lifecycle(reps))
+            } else if sc == "many-archetypes" {
+                Some(specs_scen::run_many_archetypes(reps))
+            } else if let Some(n) = sc.strip_prefix("scale-") {
+                Some(specs_scen::run_scale(n.parse().expect("scale-<n>")))
+            } else {
+                // specs has no by-id random access through its public API
+                None
+            }
+        }
+        "baseline" => {
+            if let Some(p) = pct(sc) {
+                Some(baseline_scen::run_sparse(p, reps))
+            } else if let Some(n) = sc.strip_prefix("shapes-") {
+                Some(baseline_scen::run_shape(n, reps))
+            } else if sc == "random-access" {
+                Some(baseline_scen::run_random(reps))
+            } else if sc == "lifecycle" {
+                Some(baseline_scen::run_lifecycle(reps))
+            } else if sc == "many-archetypes" {
+                Some(baseline_scen::run_many_archetypes(reps))
+            } else if let Some(n) = sc.strip_prefix("scale-") {
+                Some(baseline_scen::run_scale(n.parse().expect("scale-<n>")))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
