@@ -17,6 +17,7 @@ import Control.Monad (replicateM, replicateM_)
 import Data.List (minimum)
 import qualified Data.Time.Clock as Clock
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import qualified Data.Vector.Unboxed as U
 import qualified Data.Vector.Unboxed.Mutable as UM
 import Text.Printf (printf)
 
@@ -58,7 +59,7 @@ main = do
   s <- newSparseSet 131072 nEntity :: IO (SparseSet Float)
   -- component value = entity id, so a mis-lookup is detectable
   mapM_ (\e -> insert s e (fromIntegral e)) [0 .. nEntity - 1]
-  order <- shuffle nEntity
+  orderM <- shuffle nEntity
   printf "entities: %d, deterministic shuffle, %d reps\n" nEntity reps
 
   -- Accumulate in Double: summing 100000 floats in Float loses
@@ -67,7 +68,7 @@ main = do
         let go !i !acc
               | i >= nEntity = pure acc
               | otherwise = do
-                  e <- UM.unsafeRead order i
+                  e <- UM.unsafeRead orderM i
                   v <- getComponent s e
                   go (i + 1) (acc + realToFrac v)
         go 0 (0 :: Double)
@@ -77,4 +78,34 @@ main = do
          (fromIntegral (nEntity * (nEntity - 1) `div` 2) :: Double)
   ts <- replicateM nRuns (timeIt (lookupAll >> pure ()))
   printf "  getComponent  %6.3f ns/lookup\n" (minimum ts :: Double)
+
+  -- The batch API: the same reads, resolved two passes at a time so the loads
+  -- overlap. One scratch and one destination vector, reused across reps.
+  let order = U.unsafeFreeze orderM
+  out <- UM.new nEntity
+  scratch <- UM.new nEntity
+  let lookupBatch = do
+        o <- order
+        getManyInto scratch out 0 s o
+        v <- UM.unsafeRead out 0
+        pure v
+  _ <- lookupBatch
+  -- Verify the WHOLE result, not just out[0]: a batch reader that got the order
+  -- or the slot mapping wrong would still produce a plausible out[0]. Summing
+  -- every element is the same check the per-entity path passes above.
+  --
+  -- Accumulate into Double, exactly as the per-entity path does. U.sum on a
+  -- Float vector adds in Float, and 100 000 values up to 1e5 lose precision
+  -- (measured 4.999890432e9 against an exact 4.99995e9) -- that is the check
+  -- being wrong, not the read. The note above this function's per-entity sum
+  -- says the same thing for the same reason.
+  got <- U.freeze out
+  let ckBatch = U.foldl' (\a x -> a + realToFrac x) (0 :: Double) got
+  printf "  batch checksum %.0f (expect %.0f)\n"
+         (ckBatch :: Double)
+         (fromIntegral (nEntity * (nEntity - 1) `div` 2) :: Double)
+  tsB <- replicateM nRuns (timeIt (lookupBatch >> pure ()))
+  let tb = minimum tsB
+  printf "  getManyInto   %6.3f ns/lookup  (%.1fx faster than getComponent)\n"
+         (tb :: Double) (minimum ts / tb :: Double)
   putStrLn "  reference: hecs 14.33 ns/lookup, bare array 0.698 ns"

@@ -151,6 +151,24 @@ if [ "$which_side" = "all" ] || [ "$which_side" = "hs" ]; then
           printf "%s|lifecycle|0|0|%s|%s\n", fw, $2, ck
           next
         }
+        # Batch-API variants. These are dynamecs-only rows: no other framework in
+        # this table exposes a "read/write these N entities" entry point, so
+        # scoring them against the per-entity rows above would compare API
+        # shapes rather than storage designs. They are emitted with a distinct
+        # scenario suffix and must be read as the cost of the same work done
+        # through the batch interface.
+        #   getManyInto    1.433 ns/lookup  (3.5x faster than getComponent)
+        /^  getManyInto +[0-9.]+ ns\/lookup/ {
+          ck = (ck_rand == "" ? "n/a" : ck_rand)
+          printf "%s|random-access-batch|0|0|%s|%s\n", fw, $2, ck
+          next
+        }
+        #   lifecycle batch:   7.82 ns/entity/cycle  (1.12x, ck=9500)
+        /^  lifecycle batch: +[0-9.]+ ns\/entity\/cycle/ {
+          ck = $0; sub(/.*ck=/, "", ck); sub(/\).*/, "", ck)
+          printf "%s|lifecycle-batch|0|0|%s|%s\n", fw, $3, ck
+          next
+        }
         # cmapV laneAdd (addps)  0.187 ns/visited  -- the many-archetypes number.
         # Emitted in END, because WorldBench prints its checksum line *after*
         # this one; emitting here would always report n/a.
