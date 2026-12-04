@@ -183,6 +183,25 @@ dense 顺序只在 insert/delete 时变，固定步长的游戏里重复 join �
 下一步的存储泳道化（SoA）在同一探针上还能把裸循环从 0.736 压到 0.614，
 但那是改 `FlatStore` 布局，风险和工作量都比这次大得多；先记录，不在这一轮做。
 
+### 0.2e `spawn` 漏了 INLINE：一个 pragma 值 8.5 ns（2026-12-04 第五次）
+
+`lifecycle` 拆解显示瓶颈不是 `despawn`，而是 `spawn`（36.8 of 42.6 ns）。
+再拆：`allocEntity` 5.2、`spawnWith`（alloc + 直接 insert）13.9、`spawn`（走
+`InsertAll` 类）22.4。**同一个工作量，类方法路径多 8.5 ns。**
+
+原因是 `spawn` 没有 `INLINE`：跨模块调用保留 `InsertAll` 字典，实例从不特化。
+加上 `{-# INLINE spawn #-}` 后：
+
+| | 改前 | 改后 |
+|---|---|---|
+| spawn 1 组件 | 22.4 | **13.4** |
+| spawn 2 元组 | 36.9 | **28.6** |
+| `lifecycle` | 40.37 | **33.0** ns/entity/cycle |
+
+`lifecycle` 从第 4 升到第 3（legion 26.4、hecs 29.4、dynamecs 33.0、specs 38.4）。
+
+给 `despawn` 加 INLINE 反而让 lifecycle 变慢（32.7 → 34.4，A/B 四轮一致），已不加。
+
 ### 0.3 `shapes-f32x8` 有三列其实在跑 `f32x4`
 
 `bevy` / `shipyard` / `specs` 的 `run_shape` 只对 `"f32x2"` 单独处理，`_ =>` 分支
@@ -244,7 +263,7 @@ archetype 布局让它比 16 字节的更快命中缓存行边界。这恰好说
 | `shapes-f32x4` | 1.719 | 1.856 | **1.031** | 2.189 | 1.167 | 1.265 | 1.918 | 12.527 |
 | `shapes-f32x8` | 3.680 | 3.558 | **1.275** | 1.880 | 1.442 | 2.398 | 2.966 | 12.434 |
 | `random-access` | 0.678 | **10.483** | 16.240 | 11.071 | 36.244 | 14.936 | 64.304 | — |
-| `lifecycle` | 0.066 | 40.37 | 29.410 | 61.033 | 56.658 | **26.377** | 664.296 | 38.369 |
+| `lifecycle` | 0.066 | 33.00 | 29.410 | 61.033 | 56.658 | **26.377** | 664.296 | 38.369 |
 | `many-archetypes` | 0.367 | **0.680** | 0.261 | 0.600 | **0.226** | 0.711 | — | 2.433 |
 
 **dynamecs 在 11 个基础场景里第一的只有 1 个**：`random-access`（10.48，bevy 11.07、
@@ -255,7 +274,7 @@ hecs 16.24）。其余十项都被超过，但差距已经比口径刚改时小�
   组件。§0.2c/§0.2d 的内部优化已经把这条从 2.6 压到 0.98。
 - **`shapes-*` 输给 hecs**（0.995/1.856/3.558 对 0.482/1.031/1.275，慢 2.1/1.8/2.8 倍），
   成本随宽度近似线性上升——这是标量循环的签名，不是 SIMD。`f32x8` 仍只赢 specs。
-- **`lifecycle` 第 4**（40.37；legion 26.38、hecs 29.41、specs 38.37 更快）。
+- **`lifecycle` 第 3**（33.00；legion 26.38、hecs 29.41 更快，specs 38.37 更慢）。
   这条走完整 `spawn`/`despawn`：分配器发号与归还、`despawn` 遍历世界里每一个 store。
 - **`many-archetypes` 第 4**（0.680；shipyard 0.23、hecs 0.26、bevy 0.60 更快，
   legion 0.71 更慢）。dynamecs 的 `Position` 只有一个稠密数组，没有 8 个 archetype
@@ -417,7 +436,7 @@ dynamecs 却把固定区间交给常驻线程。真正可比的框架数字是 b
 标准游戏 API 相对 baseline：`sparse-*` 慢
 6.5–7.6 倍、`shapes-*` 慢 0.97–1.2 倍（`f32x8` 已经快过裸 `Vec`）、
 `many-archetypes` 慢 1.9 倍、`4 M` 慢 4.1 倍、`random-access` 慢 15.5 倍、
-`lifecycle` **慢 612 倍**（baseline 根本没有实体句柄）。
+`lifecycle` **慢 500 倍**（baseline 根本没有实体句柄）。
 
 **布局没有固定。** Rust baseline 把每个泳道放各自数组（`pos[l * WORLD + i]`）；
 dynamecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错布局是 SIMD
@@ -454,7 +473,7 @@ dynamecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错
 ## 7. 哪些能引用，哪些不能
 
 - **dynamecs 在 11 个基础场景里第一的只有 `random-access`**（10.483，bevy 11.071、
-  hecs 16.240）。`lifecycle` 第 4、`many-archetypes` 第 4，其余 bulk 场景排在
+  hecs 16.240）。`lifecycle` 第 3、`many-archetypes` 第 4，其余 bulk 场景排在
   hecs/bevy/shipyard/legion 之后。这是标准游戏 API 的数字。
 - **dynamecs 的查询建立成本基本为零**：`sparse-*` 摆幅 1.07x，对照 flecs 34.5x、
   specs 26.8x。
