@@ -7,6 +7,7 @@ hs/obj/
 # Cargo and cabal local caches, if someone points CARGO_HOME/CABAL_DIR here
 # (the build notes in results/RESULTS.md suggest exactly that in sandboxes).
 .cargo/
+.cargo-home/
 .cabal/
 dist-newstyle/
 
