@@ -139,10 +139,16 @@ if [ "$which_side" = "all" ] || [ "$which_side" = "hs" ]; then
           printf "%s|shapes-%s|0|0|%s|%s\n", fw, $1, $2, ck
           next
         }
-        # getComponent   5.595 ns/lookup
-        /^  getComponent +[0-9.]+ ns\/lookup/ {
+        # getC via runSystem   5.595 ns/lookup
+        #
+        # The label was "getComponent" when this benchmark called the store
+        # directly. It now goes through the world/System interface, because the
+        # raw-store number was not comparable to the reference rows: it skipped
+        # the world, the system monad and the entity handle.
+        /^  getC via runSystem +[0-9.]+ ns\/lookup/ {
           ck = (ck_rand == "" ? "n/a" : ck_rand)
-          printf "%s|random-access|0|0|%s|%s\n", fw, $2, ck
+          for (i = 2; i <= NF; i++) if ($i == "ns/lookup") val = $(i - 1)
+          printf "%s|random-access|0|0|%s|%s\n", fw, val, ck
           next
         }
         # lifecycle:   8.20 ns/entity/cycle  (ck=9500)
@@ -151,18 +157,12 @@ if [ "$which_side" = "all" ] || [ "$which_side" = "hs" ]; then
           printf "%s|lifecycle|0|0|%s|%s\n", fw, $2, ck
           next
         }
-        # Batch-API variants. These are dynamecs-only rows: no other framework in
-        # this table exposes a "read/write these N entities" entry point, so
-        # scoring them against the per-entity rows above would compare API
-        # shapes rather than storage designs. They are emitted with a distinct
-        # scenario suffix and must be read as the cost of the same work done
-        # through the batch interface.
-        #   getManyInto    1.433 ns/lookup  (3.5x faster than getComponent)
-        /^  getManyInto +[0-9.]+ ns\/lookup/ {
-          ck = (ck_rand == "" ? "n/a" : ck_rand)
-          printf "%s|random-access-batch|0|0|%s|%s\n", fw, $2, ck
-          next
-        }
+        # The "random-access-batch" and "lifecycle-batch" rows are gone: both
+        # were measured through the raw store API (getManyInto on bare unboxed
+        # vectors, insertMany on a bare SparseSet), which is the layer the user
+        # does not write against and which cannot be expressed once components
+        # are Generic. The per-entity rows above are the comparable ones.
+        #
         # cmapV laneAdd ...  0.187 ns/visited  -- the many-archetypes number.
         # Emitted in END, because WorldBench prints its checksum line *after*
         # this one; emitting here would always report n/a.

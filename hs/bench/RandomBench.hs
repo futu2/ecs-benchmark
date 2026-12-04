@@ -1,4 +1,7 @@
 {-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE TypeApplications #-}
 
 -- | The @random-access@ scenario: 100000 single-entity reads by id, in a
 -- deterministic shuffled order.
@@ -6,22 +9,37 @@
 -- This is the scenario where ECS designs look worst, because reaching one
 -- entity's component costs an indirection that bulk iteration amortises away.
 -- Compare hecs (14.33 ns/lookup) and a bare array (0.698 ns) in
--- results/RESULTS.md.
+-- ecs-comparison/results/RESULTS.md.
 --
 -- dynamecs' sparse set stores @entity -> slot@ directly, so a lookup is two
 -- array reads. hecs needs @entity -> archetype@ plus @archetype -> offset@,
 -- which is why this is the one bulk-free scenario where a sparse set can win.
+--
+-- __This benchmark goes through the standard interface:__ a 'World' is built
+-- with 'newWorld', entities are created with 'spawn', and each read is a
+-- @runSystem (getC e) w@. An earlier version called 'getComponent' on a bare
+-- @SparseSet@ instead, which skipped the world, the system monad and the
+-- entity handle -- so it measured a layer no user writes against, and its
+-- number was not comparable to the reference rows below. The component is a
+-- @newtype@ around 'Float' because a store derives its layout from the
+-- component's 'Generic' representation; it is one unboxed field, so the layout
+-- is still one float per entity.
 module Main (main) where
 
-import Control.Monad (replicateM, replicateM_)
-import Data.List (minimum)
+import Control.Monad (forM_, replicateM, replicateM_)
 import qualified Data.Time.Clock as Clock
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
-import qualified Data.Vector.Unboxed as U
 import qualified Data.Vector.Unboxed.Mutable as UM
+import GHC.Generics (Generic)
 import Text.Printf (printf)
 
-import Dynamecs.Store
+import qualified Dynamecs as DW
+
+-- | One unboxed 'Float', so the store layout is exactly one float per entity.
+newtype Scalar = Scalar Float deriving (Generic)
+
+-- | The world, declared the way a user declares one: a list of components.
+type World = DW.World '[Scalar]
 
 nEntity, reps, nRuns :: Int
 nEntity = 100000
@@ -51,15 +69,24 @@ shuffle n = do
             UM.unsafeWrite v i b
             UM.unsafeWrite v j a
             go (i - 1) state'
-  go (n - 1) 0x5EED
+  go (n - 1) (0x5EED :: Int)
   pure v
 
 main :: IO ()
 main = do
-  s <- newSparseSet 131072 nEntity :: IO (SparseSet Float)
-  -- component value = entity id, so a mis-lookup is detectable
-  mapM_ (\e -> insert s e (fromIntegral e)) [0 .. nEntity - 1]
-  orderM <- shuffle nEntity
+  w <- DW.newWorld @World 131072 nEntity
+  -- One entity per id, each carrying its own id as the component value, so a
+  -- mis-lookup is detectable. Entity handles are indexed by id so that reading
+  -- one by shuffled position is O(1), not a list traversal added to the
+  -- measurement; the id is written after the spawn because the allocator
+  -- assigns it.
+  eids <- UM.new nEntity
+  forM_ [0 .. nEntity - 1] $ \i -> do
+    e <- DW.runSystem (DW.spawn (Scalar (fromIntegral i))) w
+    let eid = DW.unEntity e
+    DW.runSystem (DW.setC e (Scalar (fromIntegral eid))) w
+    UM.unsafeWrite eids i eid
+  order <- shuffle nEntity
   printf "entities: %d, deterministic shuffle, %d reps\n" nEntity reps
 
   -- Accumulate in Double: summing 100000 floats in Float loses
@@ -68,8 +95,9 @@ main = do
         let go !i !acc
               | i >= nEntity = pure acc
               | otherwise = do
-                  e <- UM.unsafeRead orderM i
-                  v <- getComponent s e
+                  j <- UM.unsafeRead order i
+                  eid <- UM.unsafeRead eids j
+                  Scalar v <- DW.runSystem (DW.getC (DW.Entity eid)) w
                   go (i + 1) (acc + realToFrac v)
         go 0 (0 :: Double)
   -- verify before timing
@@ -77,35 +105,5 @@ main = do
   printf "  checksum %.0f (expect %.0f)\n" (ck :: Double)
          (fromIntegral (nEntity * (nEntity - 1) `div` 2) :: Double)
   ts <- replicateM nRuns (timeIt (lookupAll >> pure ()))
-  printf "  getComponent  %6.3f ns/lookup\n" (minimum ts :: Double)
-
-  -- The batch API: the same reads, resolved two passes at a time so the loads
-  -- overlap. One scratch and one destination vector, reused across reps.
-  let order = U.unsafeFreeze orderM
-  out <- UM.new nEntity
-  scratch <- UM.new nEntity
-  let lookupBatch = do
-        o <- order
-        getManyInto scratch out 0 s o
-        v <- UM.unsafeRead out 0
-        pure v
-  _ <- lookupBatch
-  -- Verify the WHOLE result, not just out[0]: a batch reader that got the order
-  -- or the slot mapping wrong would still produce a plausible out[0]. Summing
-  -- every element is the same check the per-entity path passes above.
-  --
-  -- Accumulate into Double, exactly as the per-entity path does. U.sum on a
-  -- Float vector adds in Float, and 100 000 values up to 1e5 lose precision
-  -- (measured 4.999890432e9 against an exact 4.99995e9) -- that is the check
-  -- being wrong, not the read. The note above this function's per-entity sum
-  -- says the same thing for the same reason.
-  got <- U.freeze out
-  let ckBatch = U.foldl' (\a x -> a + realToFrac x) (0 :: Double) got
-  printf "  batch checksum %.0f (expect %.0f)\n"
-         (ckBatch :: Double)
-         (fromIntegral (nEntity * (nEntity - 1) `div` 2) :: Double)
-  tsB <- replicateM nRuns (timeIt (lookupBatch >> pure ()))
-  let tb = minimum tsB
-  printf "  getManyInto   %6.3f ns/lookup  (%.1fx faster than getComponent)\n"
-         (tb :: Double) (minimum ts / tb :: Double)
+  printf "  getC via runSystem  %6.3f ns/lookup\n" (minimum ts :: Double)
   putStrLn "  reference: hecs 14.33 ns/lookup, bare array 0.698 ns"
