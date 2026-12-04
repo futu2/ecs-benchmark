@@ -1,33 +1,34 @@
 {-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE TypeApplications #-}
 
--- | Entity-count scaling: does the per-entity cost stay flat from 1 K to 4 M?
+-- | Entity-count scaling on the game-facing API.
 --
--- Matches the `scale-<n>` scenario in the Rust side. The question it answers is
--- whether any per-archetype overhead dominates at small counts, and whether the
--- working set falling out of L3 changes the slope at large ones.
---
--- A flat line is the good outcome. A rising line at large n means the benchmark
--- is measuring memory rather than the engine, which is worth knowing and worth
--- saying out loud.
+-- The old version called 'Dynamecs.SimdLanes.joinSimdN' on a raw 'ArchN'. This
+-- one builds a 'World' with 'newWorld', spawns @n@ entities, and times the
+-- 'mapC' join a user would write. Same sweep, same per-entity normalisation.
 module Main (main) where
 
-import Control.Monad (replicateM)
+import Control.Monad (forM_, replicateM)
 import qualified Data.Time.Clock as Clock
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Generics (Generic)
 import Text.Printf (printf)
 
-import Dynamecs.SimdLanes
+import qualified Dynamecs as DW
+
+data Position = Position !Float !Float deriving (Eq, Generic)
+data Velocity = Velocity !Float !Float deriving (Generic)
+
+type World = DW.World '[Position, Velocity]
 
 nRuns :: Int
 nRuns = 5
 
--- | Repeat count scaled so every size does about the same total work.
 repsFor :: Int -> Int
 repsFor n = max 20 (min 2000 (200_000_000 `div` max 1 n))
 
--- The action is a proper loop: the repeat happens inside, and a lane is read
--- back afterwards so GHC cannot delete it. An earlier version measured 0.000
--- ns/entity because the join had been folded away entirely.
 timeIt :: Int -> Int -> IO () -> IO Double
 timeIt n reps act = do
   t0 <- Clock.getCurrentTime
@@ -41,21 +42,22 @@ timeIt n reps act = do
 runOne :: Int -> IO Double
 runOne n = do
   let reps = repsFor n
-  a <- newArchN n 2
-  fillVelN a 1.0
-  -- one warm-up join, and a check that it did something
-  joinSimdN a
-  v0 <- readPosN a 0 0
-  if v0 == 0.0
-    then error ("scale-" ++ show n ++ ": warm-up join did nothing")
-    else do
-      let act = joinSimdN a
-      ts <- replicateM nRuns (timeIt n reps act)
-      pure (minimum ts)
+  w <- DW.newWorld @World n n
+  forM_ [0 .. n - 1] $ \_ ->
+    DW.runSystem (DW.spawn (Position 0 0, Velocity 1 0.5)) w
+  let act = DW.runSystem
+              (DW.mapC (\(Velocity vx vy, Position px py) ->
+                          Position (px + vx) (py + vy))) w
+  -- warm up, and verify the join actually ran
+  act
+  p0 <- DW.runSystem (DW.getC (DW.Entity 0)) w
+  if p0 == Position 1 0.5 then pure () else error "scale: warm-up join did nothing"
+  ts <- replicateM nRuns (timeIt n reps act)
+  pure (minimum ts)
 
 main :: IO ()
 main = do
-  putStrLn "dynamecs, position += velocity, per-entity cost across sizes:"
+  putStrLn "dynamecs game API, position += velocity, per-entity cost across sizes:"
   putStrLn ""
   printf "  %-10s %12s %10s\n" "entities" "ns/entity" "reps"
   mapM_

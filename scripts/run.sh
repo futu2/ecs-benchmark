@@ -163,16 +163,10 @@ if [ "$which_side" = "all" ] || [ "$which_side" = "hs" ]; then
         # does not write against and which cannot be expressed once components
         # are Generic. The per-entity rows above are the comparable ones.
         #
-        # cmapV laneAdd ...  0.187 ns/visited  -- the many-archetypes number.
-        # Emitted in END, because WorldBench prints its checksum line *after*
-        # this one; emitting here would always report n/a.
-        #
-        # The label used to be required as "cmapV laneAdd (addps)". That suffix
-        # was wrong (this path pairs by entity, so no addps is emitted) and the
-        # benchmark no longer prints it, so the match is on the prefix and the
-        # value is taken as the field before "ns/visited" -- rewording the label
-        # must not silently drop a table row.
-        /^  cmapV laneAdd/ {
+        # cmapV laneAdd ...  0.187 ns/visited  -- the old many-archetypes
+        # number, measured on a store-level kernel. WorldBench now uses the
+        # game API and labels the operation it ran; match that label.
+        /^  mapC one component / {
           for (i = 2; i <= NF; i++) if ($i == "ns/visited") many = $(i - 1)
           next
         }
