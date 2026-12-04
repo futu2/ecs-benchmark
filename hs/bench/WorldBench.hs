@@ -10,13 +10,18 @@
 -- 8000 entities over 8 component-set combinations, a query touching one
 -- component present in all of them.
 --
--- Two paths are measured, because their costs differ by 8.5x:
+-- Both paths go through 'cmapV', which pairs by entity here -- the archetype
+-- arrays do not share a dense order, so nothing vectorises and the two columns
+-- come out within ~1.0x of each other. That is the finding, not a failure.
+-- An earlier version compared against a scalar @cmap@ and claimed 8.5x; that
+-- function assumed dense index @i@ meant the same entity on both sides, which
+-- a sparse set does not guarantee, so it was removed.
 --
---   * 'cmapV laneAdd' - vectorised addition, one @addps@ per two entities
---   * 'cmap'     — an arbitrary transform, necessarily scalar
---
--- Compare with results/RESULTS.md: hecs 0.264 ns/visited on the same
--- workload, shipyard 1.169, bevy 2.349.
+-- Compare with results/RESULTS.md: hecs 0.264 ns/visited on the same workload,
+-- shipyard 1.169, bevy 2.349. This column is the entity-paired path, not the
+-- aligned one, so it is not directly comparable; for the aligned path see the
+-- many-archetypes benchmark.
+
 module Main (main) where
 
 import Control.Monad (replicateM, replicateM_)
@@ -78,16 +83,21 @@ main = do
   printf "entities %d over %d archetypes, query matches %d\n"
     nEntity nArch (querySize q)
 
+  -- Both paths go through 'cmapV', so the entity-pairing cost is identical in
+  -- the two columns and cancels out; the only difference is whether the
+  -- operator has a vector instruction. The old scalar path was a separate
+  -- @cmap@ taking a component function, but that assumed dense index i meant
+  -- the same entity on both sides -- which a sparse set does not guarantee --
+  -- so it was removed rather than left as a trap.
   let stepJoin = runQuery q $ \(p, v) -> cmapV laneAdd p v
-      stepCmap = runQuery q $ \(p, v) ->
-        cmap (\(Velocity a b) (Position c d) -> Position (c + a) (d + b)) p v
+      stepScalar = runQuery q $ \(p, v) -> cmapV (laneOther (+)) p v
   stepJoin
   tAdd <- minimum <$> replicateM nRuns (timeIt nEntity stepJoin)
-  printf "  cmapV laneAdd (addps) %6.3f ns/visited\n" (tAdd :: Double)
+  printf "  cmapV laneAdd   %6.3f ns/visited\n" (tAdd :: Double)
 
-  stepCmap
-  tCmap <- minimum <$> replicateM nRuns (timeIt nEntity stepCmap)
-  printf "  cmap (scalar)        %6.3f ns/visited\n" (tCmap :: Double)
+  stepScalar
+  tScalar <- minimum <$> replicateM nRuns (timeIt nEntity stepScalar)
+  printf "  cmapV laneOther %6.3f ns/visited\n" (tScalar :: Double)
 
   -- verify
   let (p0, _) = case archs of

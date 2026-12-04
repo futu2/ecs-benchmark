@@ -163,17 +163,17 @@ if [ "$which_side" = "all" ] || [ "$which_side" = "hs" ]; then
           printf "%s|random-access-batch|0|0|%s|%s\n", fw, $2, ck
           next
         }
-        #   lifecycle batch:   7.82 ns/entity/cycle  (1.12x, ck=9500)
-        /^  lifecycle batch: +[0-9.]+ ns\/entity\/cycle/ {
-          ck = $0; sub(/.*ck=/, "", ck); sub(/\).*/, "", ck)
-          printf "%s|lifecycle-batch|0|0|%s|%s\n", fw, $3, ck
-          next
-        }
-        # cmapV laneAdd (addps)  0.187 ns/visited  -- the many-archetypes number.
+        # cmapV laneAdd ...  0.187 ns/visited  -- the many-archetypes number.
         # Emitted in END, because WorldBench prints its checksum line *after*
         # this one; emitting here would always report n/a.
-        /^  cmapV laneAdd \(addps\) +[0-9.]+ ns\/visited/ {
-          many = $4
+        #
+        # The label used to be required as "cmapV laneAdd (addps)". That suffix
+        # was wrong (this path pairs by entity, so no addps is emitted) and the
+        # benchmark no longer prints it, so the match is on the prefix and the
+        # value is taken as the field before "ns/visited" -- rewording the label
+        # must not silently drop a table row.
+        /^  cmapV laneAdd/ {
+          for (i = 2; i <= NF; i++) if ($i == "ns/visited") many = $(i - 1)
           next
         }
         #   1000              0.130       2000   -- ScaleBench, entities ns/entity reps

@@ -3,13 +3,19 @@
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeFamilies #-}
 
--- | The two entry points, measured.
+-- | What 'cmapV' costs on two stores, per operator.
 --
--- 'cmapV' resolves its operator to a concrete vector function before the loop,
--- so the fast path should match the hand-written kernel. 'cmap' takes a
--- component function and must be scalar. If the numbers do not separate by
--- roughly 10x, the dispatch leaked or the vector loop was not emitted.
+-- 'cmapV' pairs elements by entity: the two dense arrays need not share an
+-- order, so a lane is read and written through its own sparse-index lookup and
+-- no operator can vectorise across it. The ratios across operators are
+-- therefore expected to stay near 1.0x.
+--
+-- This used to compare against a separate scalar @cmap@ taking a component
+-- function, with a "10x" claim in this comment. That function was removed: it
+-- assumed dense index @i@ meant the same entity on both sides, which a sparse
+-- set does not guarantee, so the comparison measured a wrong computation.
 module Main (main) where
+
 
 import Control.Monad (replicateM, replicateM_)
 import qualified Data.Time.Clock as Clock
@@ -52,9 +58,8 @@ main = do
   tAdd <- report "cmapV laneAdd" (cmapV laneAdd p v)
   tMul <- report "cmapV laneMul" (cmapV laneMul p v)
   tMax <- report "cmapV laneMax (no vector instr)" (cmapV laneMax p v)
-  tC <- report "cmap (component function)"
-    (cmap (\(Velocity x y) (Position a b) -> Position (a+x) (b+y)) p v)
+  tS <- report "cmapV laneOther (+)" (cmapV (laneOther (+)) p v)
 
-  printf "\n  vector/scalar ratio: %.1fx\n" (tC / tAdd :: Double)
-  printf "  add/max ratio:       %.1fx\n" (tAdd / tMax :: Double)
+  printf "\n  add/scalar ratio: %.2fx\n" (tS / tAdd :: Double)
+  printf "  max/add ratio:    %.2fx\n" (tMax / tAdd :: Double)
   printf "  (mul %.3f)\n" (tMul :: Double)
