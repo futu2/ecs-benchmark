@@ -132,15 +132,6 @@ flecs 0.1|scale-4000000|0.0|633906.7|0.3170|250.0
 flecs 0.1|scale-16000000|0.0|5509862.8|0.6887|100.0
 flecs 0.1|scale-32000000|0.0|11758149.2|0.7349|100.0
 flecs 0.1|scale-64000000|n/a|n/a|n/a|n/a
-rust baseline (par)|parallel-100|0.0|927707.2|0.9277|50500000.0
-bevy_ecs 0.20 (par)|parallel-100|0.0|216406.0|0.2164|5000004899957852.0
-shipyard 0.11 (par)|parallel-100|0.0|1186446.7|1.1864|5000004899957852.0
-dynamecs|parallel-1|0|0|0.253|warmup
-dynamecs|parallel-2|0|0|0.140|warmup
-dynamecs|parallel-4|0|0|0.101|warmup
-dynamecs|parallel-6|0|0|0.121|warmup
-dynamecs|parallel-8|0|0|0.105|warmup
-dynamecs|parallel-12|0|0|0.104|warmup
 dynamecs|sparse-1|0|0|1.021|100
 dynamecs|sparse-10|0|0|0.982|1000
 dynamecs|sparse-50|0|0|1.024|5000

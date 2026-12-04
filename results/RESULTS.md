@@ -1,7 +1,7 @@
 # Results
 
-2026-12-04。8 个实现（7 个框架 + 一个裸 `Vec` 基线），26 个场景（含 7 个并行分块点），
-`results/table.txt` 共 **161 个数据行**（加表头 162 行）。
+2026-12-04。8 个实现（7 个框架 + 一个裸 `Vec` 基线），19 个场景（不含并行），
+`results/table.txt` 共 **152 个数据行**（加表头 153 行）。
 
 单位是 **ns / 每个实际被访问的实体**，越低越好。`update_ns` 是查询耗时，
 `build_ns` 是建世界耗时，分开报告——一个框架可以在一项上快、在另一项上慢。
@@ -233,7 +233,7 @@ archetype 布局让它比 16 字节的更快命中缓存行边界。这恰好说
 **`parse_hs` 曾把 dynamecs 的 checksum 硬编码为 0**：现在把真实值取出来——
 `shapes-*` 取 `after 2000: 2000` 读回值、`random-access` 取 `checksum 4999950000`、
 `many-archetypes` 取 `checksum: pos[0] = 2002.0`（该行在计时行**之后**打印，
-所以改在 awk 的 `END` 块输出）。`scale-*` / `parallel-*` 本来就不打印 checksum，
+所以改在 awk 的 `END` 块输出）。`scale-*` 本来就不打印 checksum，
 用 warm-up 断言代替，标 `warmup` 而不是编造一个 0。
 
 ### 0.5 四个缺口，两类性质
@@ -364,43 +364,12 @@ baseline（裸 `Vec`，无实体层）在 1 M → 4 M 之间工作集离开 L3�
 
 ---
 
-## 3. 并行（SIMD 引擎内核，不是游戏 API）
+## 3. 并行：核心 API 没有并行迭代器
 
-__这一节整节都不是标准 API。__ 游戏 API 没有并行迭代器；下面的数字来自
-`Dynamecs.SimdLanes` 的裸 `ArchN` 分块循环。它证明引擎内核能扩展，但不能作为
-dynamecs 的用户可见性能引用。标准 API 的对应物是 `mapC`，单线程，~2.6 ns/entity。
-
-1 M 实体，`position += velocity`，连续分块。
-
-| chunks | ns/entity | speedup |
-|---|---|---|
-| 1（串行） | 0.274 | 1.00x |
-| 2 | 0.143 | 1.92x |
-| 4 | 0.097 | 2.82x |
-| 6 | 0.097 | 2.82x |
-| 8 | 0.092 | 2.98x |
-| **12** | **0.080** | **3.43x** |
-
-这一版 12 块最快（3.43x），4–8 块进入 ~0.09–0.10 的平台。**峰的位置不稳定**：
-上一版峰值在 6 块（2.18x），这一版单调升到 12 块。更稳的读法是「4 块起进入平台，
-加速比约 2.8–3.4x」，而不是「最优块数是 N」。12 核上封顶 ~3x 是带宽受限内核的
-典型形状。
-
-### 与其他框架自带的并行 API
-
-| | ns/entity |
-|---|---|
-| **dynamecs（4–12 块）** | **0.080–0.097** |
-| bevy_ecs `par_iter` | 0.216 |
-| rust baseline（rayon，`parallel-100`） | 0.928 |
-| shipyard（rayon，`parallel-100`） | 1.186 |
-
-dynamecs 对 bevy 领先 **2.2–2.7x**。
-
-**bare-rayon 那行不是库间对比。** 它每个 rep 都付 `par_chunks_mut` 的切分开销，
-dynamecs 却把固定区间交给常驻线程。真正可比的框架数字是 bevy 的 0.216。
-
----
+`Dynamecs` 的核心 API 只有单线程的 `mapC`，没有 parallel 版本，所以本表不再包含
+`parallel-*` 场景。此前那一节测的是 `Dynamecs.SimdLanes` 的裸 `ArchN` 分块循环
+——引擎层，不是核心 API；对应的 bench 与数据行都已删除。以后若给核心 API 增加
+并行迭代器，再按同样的标准接口补测。
 
 ## 4. 哪些场景反转了排序
 
@@ -483,8 +452,8 @@ dynamecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错
   （34.5 倍），建世界 16.6 倍于 hecs；但 `lifecycle` 664.3 是末位。
 - **4 M 台阶属于 baseline/hecs，不属于 dynamecs**：baseline 1.33x 后 2.18/1.22/0.95，
   hecs 4M→16M 涨 1.49x；dynamecs 每个区间都在 ±8% 内。
-- **dynamecs 的 SIMD 内核（`SimdLanes`/`SimdArch`）确实快**（0.13–0.69），但它不在
-  标准 API 里，不能和上表混为一谈；§3 的并行数字同样只是内核。
+- **dynamecs 的 SIMD/archetype 引擎不在本表**：它们不通过 `Dynamecs` 顶层导出，
+  对应的 bench 已从仓库删除。旧 README 里的 0.13–0.69 不能引用。
 - **排序会反转**：shipyard 赢 `many-archetypes`、legion 赢 `lifecycle`、
   bevy 的 `f32x8` 快过 `f32x4`。
 
@@ -493,9 +462,6 @@ dynamecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错
 - **任何非 rustc 1.95.x 构建的 bevy 数字**（§0.1，会低估 2–3 倍且不报错）。
 - **把本表任何 dynamecs 行和旧版对比**（§0.2/§0.2b 口径变了，§0.2c 又做了一次
   内部优化；`sparse-*` 最终是 0.98–1.05，不是 2.6）。
-- **`parallel-*` 当作 dynamecs 的用户可见性能**：那是 `SimdLanes` 内核，标准 API
-  没有并行迭代器。
-- **`parallel-*` 的「最优块数」**：峰不稳定，只能说平台约 2.8–3.4x。
 
 本文 §0.3–0.5 描述的缺陷都已修掉，对应的旧表已删除，不随仓库发布——一份已知有错、
 但仍可被误读的数据集，留在仓库里弊大于利。想复现其中的问题，照着 §0.3–0.5 的描述

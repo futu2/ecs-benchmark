@@ -50,10 +50,6 @@ HS_BIN=hs/build
 
 rust_frameworks="baseline hecs bevy shipyard specs legion flecs"
 scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000 scale-4000000 scale-16000000 scale-32000000 scale-64000000"
-# `parallel` is a pseudo-framework on the Rust side: `ecs-benchmark parallel
-# bevy` rather than `ecs-benchmark bevy parallel`. Listed separately so the
-# scenario loop stays uniform.
-parallel_frameworks="baseline bevy shipyard"
 
 {
   echo "framework|scenario|build_ns|update_ns|ns_per_visited|checksum"
@@ -89,15 +85,6 @@ if [ "$which_side" = "all" ] || [ "$which_side" = "rust" ]; then
         echo "$line" >> "$OUT"
         printf '  %-22s %-18s %s\n' "$fw" "$sc" "$(echo "$line" | cut -d'|' -f5)"
       done
-    done
-    # Rust parallel scenarios: one row per framework that ships a parallel API.
-    for fw in $parallel_frameworks; do
-      line=$(best_of "$RUST_BIN" parallel "$fw")
-      case "$line" in
-        \|n/a*) line="$(label_for "$fw") (par)|parallel-100|n/a|n/a|n/a|n/a" ;;
-      esac
-      echo "$line" >> "$OUT"
-      printf '  %-22s %-18s %s\n' "$fw (par)" "parallel-100" "$(echo "$line" | cut -d'|' -f5)"
     done
   fi
 fi
@@ -178,11 +165,6 @@ if [ "$which_side" = "all" ] || [ "$which_side" = "hs" ]; then
           printf "%s|scale-%s|0|0|%s|warmup\n", fw, $1, $2
           next
         }
-        #   8                 0.113      1.76x  -- ParallelBench, chunks ns/entity speedup
-        /^  [0-9]+ +[0-9.]+ +[0-9.]+x$/ {
-          printf "%s|parallel-%s|0|0|%s|warmup\n", fw, $1, $2
-          next
-        }
         END {
           if (many != "") {
             ck = (ck_many == "" ? "n/a" : ck_many)
@@ -192,30 +174,6 @@ if [ "$which_side" = "all" ] || [ "$which_side" = "hs" ]; then
       '
     }
 
-    # ParallelBench gets its own invocation: it needs `+RTS -N` to have more
-    # than one capability, and it must be pinned to a *range* of cores rather
-    # than one, or the extra capabilities have nowhere to run. Every other
-    # benchmark stays on the single pinned core.
-    if [ -x "$HS_BIN/ParallelBench" ]; then
-      par_cpus=${PAR_CPUS:-0-11}
-      par_n=${PAR_N:-12}
-      best_out=""
-      best_val=999999
-      for _ in $(seq "$RUNS"); do
-        out=$(taskset -c "$par_cpus" "$HS_BIN/ParallelBench" +RTS -N"$par_n" -RTS 2>/dev/null) || continue
-        [ -z "$out" ] && continue
-        parsed=$(printf '%s\n' "$out" | parse_hs "$HS_BIN/ParallelBench")
-        [ -z "$parsed" ] && continue
-        s=$(printf '%s\n' "$parsed" | awk -F'|' '{t+=$5} END{printf "%.6f", t}')
-        if awk -v a="$s" -v b="$best_val" 'BEGIN{exit !(a<b)}'; then
-          best_val="$s"; best_out="$parsed"
-        fi
-      done
-      if [ -n "$best_out" ]; then
-        printf '%s\n' "$best_out" >> "$OUT"
-        printf '%s\n' "$best_out" | sed 's/^/  /'
-      fi
-    fi
 
     for name in SparseBench ShapesBench WorldBench RandomBench LifecycleBench ScaleBench; do
       if [ -x "$HS_BIN/$name" ]; then
