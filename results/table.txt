@@ -142,7 +142,7 @@ dynamecs|shapes-f32x4|0|0|1.802|[0,0]=1
 dynamecs|shapes-f32x8|0|0|3.674|[0,0]=1
 dynamecs|many-archetypes|0|0|0.626|8000.0
 dynamecs|random-access|0|0|10.174|4999950000
-dynamecs|lifecycle|0|0|32.72|9500
+dynamecs|lifecycle|0|0|30.5|9500
 dynamecs|scale-1000|0|0|0.907|warmup
 dynamecs|scale-10000|0|0|0.930|warmup
 dynamecs|scale-100000|0|0|0.937|warmup
