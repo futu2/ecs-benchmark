@@ -2,6 +2,7 @@
 # directory is not something anyone can review in a pull request.
 rust/target/
 hs/build/
+hs/build-apecs/
 hs/obj/
 
 # Cargo and cabal local caches, if someone points CARGO_HOME/CABAL_DIR here

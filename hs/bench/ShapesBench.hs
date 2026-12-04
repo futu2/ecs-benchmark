@@ -5,9 +5,9 @@
 
 -- | The @shapes-<width>@ scenario on the game-facing API.
 --
--- It used to call 'Dynamecs.SimdLanes.joinSimdN' on a raw 'ArchN' — a kernel
+-- It used to call 'Olmecs.SimdLanes.joinSimdN' on a raw 'ArchN' — a kernel
 -- that emits @addps@ directly. That is a real engine in this package, but it is
--- not what 'Dynamecs' (the game API) exposes, so its 0.127–0.687 ns/visited was
+-- not what 'Olmecs' (the game API) exposes, so its 0.127–0.687 ns/visited was
 -- being reported next to hecs as if a user could write it. They cannot: the
 -- standard world stores components as typed values and `mapC` takes a function
 -- over those values, so the loop is scalar. This file measures that loop.
@@ -24,7 +24,7 @@ import GHC.Generics (Generic)
 import Text.Printf (printf)
 import System.Environment (getArgs)
 
-import qualified Dynamecs as DW
+import qualified Olmecs as DW
 
 data P2 = P2 !Float !Float deriving (Generic)
 data V2 = V2 !Float !Float deriving (Generic)
@@ -101,7 +101,7 @@ main = do
   as <- getArgs
   let which = case as of (x:_) -> x; _ -> "all"
       want l = which == "all" || which == l
-  putStrLn "dynamecs game API, 1000 entities, position += velocity:"
+  putStrLn "olmecs game API, 1000 entities, position += velocity:"
   if want "f32x2" then build2 >>= run2 "f32x2" else pure ()
   if want "f32x4" then build4 >>= run4 "f32x4" else pure ()
   if want "f32x8" then build8 >>= run8 "f32x8" else pure ()

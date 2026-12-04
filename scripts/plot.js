@@ -21,37 +21,42 @@ const OUTDIR = path.join(ROOT, "results", "charts");
 // ---------------------------------------------------------------- data
 
 const ORDER = [
-  "dynamecs",
+  "olmecs",
   "hecs 0.11",
   "bevy_ecs 0.20",
   "shipyard 0.11",
   "legion 0.4",
   "flecs 0.1",
   "specs 0.20",
+  "apecs 0.10.1",
   "rust baseline",
 ];
 
+const COMPETITORS = ORDER.filter((fw) => fw !== "apecs 0.10.1");
+
 const SHORT = {
-  "dynamecs": "dynamecs",
+  "olmecs": "olmecs",
   "hecs 0.11": "hecs",
   "bevy_ecs 0.20": "bevy_ecs",
   "shipyard 0.11": "shipyard",
   "legion 0.4": "legion",
   "flecs 0.1": "flecs",
   "specs 0.20": "specs",
+  "apecs 0.10.1": "apecs",
   "rust baseline": "baseline",
 };
 
-// dynamecs is the subject of the study, so it gets the only saturated colour;
+// olmecs is the subject of the study, so it gets the only saturated colour;
 // the baseline is not an ECS and is drawn in grey rather than competing.
 const COLOR = {
-  "dynamecs": "#1f77b4",
+  "olmecs": "#1f77b4",
   "hecs 0.11": "#e6550d",
   "bevy_ecs 0.20": "#31a354",
   "shipyard 0.11": "#756bb1",
   "legion 0.4": "#d62728",
   "flecs 0.1": "#8c564b",
   "specs 0.20": "#bcbd22",
+  "apecs 0.10.1": "#17becf",
   "rust baseline": "#9e9e9e",
 };
 
@@ -197,21 +202,21 @@ function chartScale(grid, W = 900, H = 540) {
   b += line(px(i4), m.t, px(i4), m.t + ph, "#c9c9c9", 1, "3 3");
   b += text(m.l + 8, m.t + 14, "4 M: working set leaves L3 (dashed line)", { size: 10, fill: "#999", italic: true });
 
-  for (const fw of ORDER) {
+  for (const fw of COMPETITORS) {
     const pts = [];
     xs.forEach((i, k) => {
       const v = grid[fw] && grid[fw]["scale-" + scs[k]];
       if (v) pts.push([px(i), py(v)]);
     });
     if (!pts.length) continue;
-    const isDyna = fw === "dynamecs";
+    const isDyna = fw === "olmecs";
     b += polyline(pts, COLOR[fw], isDyna ? 2.8 : 1.7, { opacity: isDyna ? 1 : 0.85 });
     for (const p of pts) b += circle(p[0], p[1], isDyna ? 3.6 : 2.4, COLOR[fw]);
   }
 
   b += legend(
-    ORDER.map((fw) => ({ label: SHORT[fw], color: COLOR[fw] })),
-    m.l, m.t - 30, { cols: 8, gapX: 104, gapY: 17, size: 11 }
+    COMPETITORS.map((fw) => ({ label: SHORT[fw], color: COLOR[fw] })),
+    m.l, m.t - 30, { cols: 9, gapX: 92, gapY: 17, size: 11 }
   );
   b += text(m.l, m.t - 10, "grey = bare Vec loop, not an ECS", { size: 10, fill: "#999" });
 
@@ -219,8 +224,8 @@ function chartScale(grid, W = 900, H = 540) {
 }
 
 // ---------------------------------------------------------------- chart 2
-// How many times slower than dynamecs, per scenario. This is the "does the
-// ordering hold" chart: a bar below 1 means a framework beat dynamecs there.
+// How many times slower than olmecs, per scenario. This is the "does the
+// ordering hold" chart: a bar below 1 means a framework beat olmecs there.
 
 function chartRatios(grid, W = 880, H = 620) {
   const scenarios = [
@@ -228,7 +233,7 @@ function chartRatios(grid, W = 880, H = 620) {
     "shapes-f32x2", "shapes-f32x4", "shapes-f32x8",
     "random-access", "lifecycle", "many-archetypes",
   ];
-  const others = ORDER.filter((f) => f !== "dynamecs");
+  const others = ORDER.filter((f) => f !== "olmecs");
 
   const m = { l: 150, r: 40, t: 74, b: 46 };
   const pw = W - m.l - m.r;
@@ -242,8 +247,8 @@ function chartRatios(grid, W = 880, H = 620) {
   const x = (v) => logPos(v, lo, hi, m.l, pw);
 
   let b = "";
-  b += text(20, 26, "Each framework against dynamecs, scenario by scenario", { size: 15, weight: "600" });
-  b += text(20, 44, "how many times slower than dynamecs \u00b7 1.0 = tie \u00b7 left of the line is faster", {
+  b += text(20, 26, "Each framework against olmecs, scenario by scenario", { size: 15, weight: "600" });
+  b += text(20, 44, "how many times slower than olmecs \u00b7 1.0 = tie \u00b7 left of the line is faster", {
     size: 11, fill: "#888",
   });
 
@@ -251,13 +256,13 @@ function chartRatios(grid, W = 880, H = 620) {
     b += line(x(t), m.t - 6, x(t), m.t + ph + 6, t === 1 ? "#999" : "#f0f0f0", t === 1 ? 1.6 : 1, t === 1 ? null : "2 3");
     b += text(x(t), m.t + ph + 22, t === 1 ? "1.0" : String(t), { size: 10, fill: "#777", anchor: "middle" });
   }
-  b += text(m.l + pw / 2, height - 8, "times slower than dynamecs (log scale)", {
+  b += text(m.l + pw / 2, height - 8, "times slower than olmecs (log scale)", {
     size: 11, fill: "#888", anchor: "middle",
   });
 
   scenarios.forEach((sc, si) => {
     const gy = m.t + si * (others.length * rowH + groupGap);
-    const dyna = grid["dynamecs"] && grid["dynamecs"][sc];
+    const dyna = grid["olmecs"] && grid["olmecs"][sc];
     if (si % 2 === 0) {
       b += rect(m.l - 138, gy - 3, pw + 176, others.length * rowH + groupGap - 2, "#fafafa");
     }
@@ -286,7 +291,7 @@ function chartRatios(grid, W = 880, H = 620) {
 
   b += legend(
     others.map((fw) => ({ label: SHORT[fw], color: COLOR[fw] })),
-    20, height - 34, { cols: 8, gapX: 104, gapY: 16, size: 11 }
+    20, height - 34, { cols: 9, gapX: 92, gapY: 16, size: 11 }
   );
 
   return svg(W, height, b);
@@ -323,19 +328,19 @@ function chartHitRate(grid, W = 760, H = 500) {
     size: 11, fill: "#888", anchor: "middle",
   });
 
-  for (const fw of ORDER) {
+  for (const fw of COMPETITORS) {
     const pts = [];
     scs.forEach((sc, i) => {
       const v = grid[fw] && grid[fw][sc];
       if (v) pts.push([px(i), py(v)]);
     });
     if (pts.length < 2) continue;
-    const isDyna = fw === "dynamecs";
+    const isDyna = fw === "olmecs";
     b += polyline(pts, COLOR[fw], isDyna ? 2.8 : 1.6, { opacity: isDyna ? 1 : 0.8 });
     for (const p of pts) b += circle(p[0], p[1], isDyna ? 3.4 : 2.2, COLOR[fw]);
   }
 
-  b += legend(ORDER.map((fw) => ({ label: SHORT[fw], color: COLOR[fw] })), m.l, m.t - 26, { cols: 4, gapX: 150, gapY: 17, size: 11 });
+  b += legend(COMPETITORS.map((fw) => ({ label: SHORT[fw], color: COLOR[fw] })), m.l, m.t - 26, { cols: 5, gapX: 150, gapY: 17, size: 11 });
 
   b += text(m.l, m.t + ph + 40,
     "flat = no per-query setup cost. flecs and specs fall 35\u00d7 and 28\u00d7 from 100% to 1%:", {
@@ -360,7 +365,7 @@ function chartShapes(grid, W = 880, H = 450) {
   const lo = 0.08, hi = 30;
   const py = (v) => m.t + ph - ((Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * ph;
 
-  const fws = ORDER;
+  const fws = COMPETITORS;
   const groupW = pw / shapes.length;
   const barW = Math.min(22, (groupW - 26) / fws.length);
 
@@ -395,75 +400,10 @@ function chartShapes(grid, W = 880, H = 450) {
   });
 
   b += legend(fws.map((fw) => ({ label: SHORT[fw], color: COLOR[fw] })), 20, H - 26, {
-    cols: 8, gapX: 100, gapY: 15, size: 10,
+    cols: 9, gapX: 92, gapY: 15, size: 10,
   });
   return svg(W, H, b);
 }
-
-// ---------------------------------------------------------------- chart 5
-// Parallel. Shows that the ceiling is bandwidth, not cores.
-
-function chartParallel(grid, W = 720, H = 430) {
-  const chunks = [1, 2, 4, 6, 8, 12];
-  const vals = chunks.map((c) => grid["dynamecs"] && grid["dynamecs"]["parallel-" + c]);
-  const serial = vals[0];
-  const m = { l: 66, r: 150, t: 62, b: 58 };
-  const pw = W - m.l - m.r;
-  const ph = H - m.t - m.b;
-  const lo = 0.05, hi = 1.2;
-  const px = (i) => m.l + (i / (chunks.length - 1)) * pw;
-  const py = (v) => m.t + ph - ((Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * ph;
-
-  let b = "";
-  b += text(20, 26, "Parallel iteration: where the ceiling is", { size: 15, weight: "600" });
-  b += text(20, 44, "1 M entities, position += velocity, contiguous chunks \u00b7 12 capabilities", {
-    size: 11, fill: "#888",
-  });
-
-  for (const t of decadeTicks(lo, hi)) {
-    const y = py(t);
-    b += line(m.l, y, m.l + pw, y, "#efefef");
-    b += text(m.l - 8, y + 4, f1(t), { size: 11, fill: "#777", anchor: "end" });
-  }
-  chunks.forEach((c, i) => {
-    b += text(px(i), m.t + ph + 18, c === 1 ? "1" : String(c), { size: 11, fill: "#666", anchor: "middle" });
-  });
-  b += text(m.l + pw / 2, H - 16, "chunks (1 = serial)", { size: 11, fill: "#888", anchor: "middle" });
-
-  const pts = [];
-  vals.forEach((v, i) => { if (v) pts.push([px(i), py(v)]); });
-  b += polyline(pts, COLOR["dynamecs"], 2.8);
-  for (const p of pts) b += circle(p[0], p[1], 3.6, COLOR["dynamecs"]);
-
-  // Reference markers for the other frameworks' own parallel APIs.
-  const refs = [
-    ["bevy_ecs 0.20 (par)", "bevy par_iter", COLOR["bevy_ecs 0.20"]],
-    ["rust baseline (par)", "rayon (baseline)", COLOR["rust baseline"]],
-    ["shipyard 0.11 (par)", "shipyard (rayon)", COLOR["shipyard 0.11"]],
-  ];
-  for (const [key, label, color] of refs) {
-    const v = grid[key] && grid[key]["parallel-100"];
-    if (!v) continue;
-    const y = py(v);
-    b += line(m.l, y, m.l + pw, y, color, 1.4, "5 4");
-    b += text(m.l + pw + 8, y + 4, `${label} ${f1(v)}`, { size: 10, fill: color });
-  }
-  b += text(m.l + pw + 8, py(serial) - 8, "dynamecs serial", { size: 10, fill: COLOR["dynamecs"] });
-
-  b += text(m.l, m.t + ph + 40,
-    "speedup saturates near 2\u00d7 on 12 cores: the kernel is bandwidth-bound,", {
-      size: 10, fill: "#999",
-    });
-  b += text(m.l, m.t + ph + 53,
-    "so more cores stop helping. The peak position drifts run to run.", {
-      size: 10, fill: "#999",
-    });
-
-  return svg(W, H, b);
-}
-
-// ---------------------------------------------------------------- chart 6
-// One-number summary. Geomean across the 11 base scenarios.
 
 function chartOverview(grid, W = 700, H = 380) {
   const scenarios = [
@@ -471,7 +411,7 @@ function chartOverview(grid, W = 700, H = 380) {
     "shapes-f32x2", "shapes-f32x4", "shapes-f32x8",
     "random-access", "lifecycle", "many-archetypes",
   ];
-  const rows = ORDER.map((fw) => {
+  const rows = COMPETITORS.map((fw) => {
     const vs = scenarios.map((s) => grid[fw] && grid[fw][s]).filter((v) => v);
     const gm = Math.exp(vs.reduce((a, v) => a + Math.log(v), 0) / vs.length);
     return { fw, gm };
@@ -497,7 +437,7 @@ function chartOverview(grid, W = 700, H = 380) {
       opacity: r.fw === "rust baseline" ? 0.45 : 0.85, rx: 2,
     });
     b += text(m.l - 10, y + rowH / 2 + 2, SHORT[r.fw], {
-      size: 12, fill: "#444", anchor: "end", weight: r.fw === "dynamecs" ? "700" : "normal",
+      size: 12, fill: "#444", anchor: "end", weight: r.fw === "olmecs" ? "700" : "normal",
     });
     b += text(m.l + w + 6, y + rowH / 2 + 2, r.gm.toFixed(2), {
       size: 11, fill: "#666",
@@ -527,7 +467,7 @@ function main() {
     "ratios.svg": chartRatios(grid),
     "hit-rate.svg": chartHitRate(grid),
     "shapes.svg": chartShapes(grid),
-    "parallel.svg": chartParallel(grid),
+
     "overview.svg": chartOverview(grid),
   };
   for (const [name, body] of Object.entries(charts)) {

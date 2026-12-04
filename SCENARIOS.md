@@ -67,10 +67,12 @@ Several sub-cases, each a different component shape:
 - `shapes-f32x8` — eight `f32`, 32 bytes
 - `shapes-f64x2` — two `f64`, 16 bytes
 
-Purpose: SIMD width matters. dynamecs' 128-bit `addps` moves two entities per
-instruction for `f32x2`, but needs two instructions for `f32x4`; and it has no
-vector path for `f32x8` at all without AVX. A suite that only measures `f32x2`
-flatters exactly one design.
+Purpose: how cost grows with component width. A vectorised formulation can move
+several lanes per instruction; a scalar loop pays per field. olmecs' core `mapC`
+is scalar (its old `SimdLanes` kernel is not the product and is not benchmarked),
+so its rows should grow roughly linearly with width — if they do not, that is a
+layout effect worth explaining. The Rust frameworks include genuinely vectorised
+paths, which is why a suite that only measures `f32x2` would flatter one design.
 
 ### 4. `lifecycle` — spawn and despawn churn
 
@@ -99,7 +101,7 @@ all scenarios" is refuted or supported by this scenario, not by scenario 1.
 
 ## What is deliberately *not* measured
 
-- **Multi-threading.** Out of scope: dynamecs is single-threaded and comparing
+- **Multi-threading.** Out of scope: olmecs is single-threaded and comparing
   it against a parallel framework would measure thread count, not design.
 - **Serialisation.** Not an ECS core operation.
 - **Systems scheduling / dependency graphs.** Framework-specific; no common
@@ -115,8 +117,12 @@ all scenarios" is refuted or supported by this scenario, not by scenario 1.
    the operation under test.
 4. **A checksum is read back after timing** so the loop cannot be optimised
    away. Every scenario prints it.
-5. **CPU pinned, load checked, best of N.** See the dynamecs README's "How to
+5. **CPU pinned, load checked, best of N.** See the olmecs README's "How to
    measure this project" for why all three are required.
+6. **apecs runs on its default `Map` store.** The `Cache`/`SCache`/`UCache`
+   stores are a separate tuning axis with compile-time capacities; mixing them
+   per scenario would make the column several engines. `Map` is the same store
+   in every row, and the `scale-*` rows stop at 1 M for that reason.
 
 ## Measurement hazards (found while building this suite)
 

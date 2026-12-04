@@ -1,27 +1,28 @@
 # Results
 
-2026-12-04。8 个实现（7 个框架 + 一个裸 `Vec` 基线），19 个场景（不含并行），
-`results/table.txt` 共 **152 个数据行**（加表头 153 行）。
+2026-12-05。9 个实现（8 个框架 + 一个裸 `Vec` 基线），19 个场景（不含并行），
+`results/table.txt` 共 **171 个数据行**（加表头 172 行）。
 
 单位是 **ns / 每个实际被访问的实体**，越低越好。`update_ns` 是查询耗时，
 `build_ns` 是建世界耗时，分开报告——一个框架可以在一项上快、在另一项上慢。
 
-**本表来自一次完整重采（load 全程 0.08 → 1.07），工具链由 flake 固定：
-`nix develop` 提供 rustc 1.95.0（`oxalica/rust-overlay`）与 GHC 9.14.1。**
+**工具链由 flake 固定：`nix develop` 提供 rustc 1.95.0
+（`oxalica/rust-overlay`）与 GHC 9.14.1。**
 工具链是硬约束，不是可以忽略的细节——见 §0.1。
 
-> **这一版换了 dynamecs 的采集口径，而且是全线换。** 2026-12-04 起，dynamecs 的
+> **这一版换了 olmecs 的采集口径，而且是全线换。** 2026-12-04 起，olmecs 的
 > **所有**对比行（`sparse-*`、`shapes-*`、`random-access`、`lifecycle`、
 > `many-archetypes`、`scale-*`）都走标准游戏 API：`newWorld` / `spawn` /
 > `insertC` / `mapC` / `getC` / `despawn`。此前只有三条迁了；`sparse-*`、
-> `shapes-*`、`many-archetypes`、`scale-*` 仍在调 `Dynamecs.SimdLanes` /
-> `Dynamecs.BroadPhase` 这些**引擎内核**，测的是用户不会写的层。因此这几行的
-> dynamecs 数字整体变慢，**与旧版不可比**，详见 §0.2b。其余列（Rust 七个框架 +
-> baseline）是同一套源码、同一个 rustc 1.95.0 的历史采集，未重跑。
+> `shapes-*`、`many-archetypes`、`scale-*` 仍在调 `Olmecs.SimdLanes` /
+> `Olmecs.BroadPhase` 这些**引擎内核**，测的是用户不会写的层。因此这几行的
+> olmecs 数字整体变慢，**与旧版不可比**，详见 §0.2b。Rust 六列 + baseline
+> 仍是同一套源码、同一个 rustc 1.95.0 的历史采集，未重跑；olmecs 与 apecs
+> 两列是 2026-12-05 新采（load 0.46 → 1.47）。
 
 ---
 
-## 0. 读之前必须知道的四件事
+## 0. 读之前必须知道的事
 
 ### 0.1 rustc 版本会单独打垮 bevy_ecs 这一列
 
@@ -55,20 +56,20 @@ legion 的 `scale-1M`：1.95 是 0.459、1.100 是 0.320，**方向相反**（�
 
 - `flake.nix` 通过 `oxalica/rust-overlay` 锁死 `rust-bin.stable."1.95.0"`，
   所以 `nix develop` 现在**就是**采集用的环境（GHC 9.14.1 + rustc 1.95.0 +
-  dynamecs 需要的 `vector`/`transformers`）。上一版文档还写着「flake 给的是
+  olmecs 需要的 `vector`/`transformers`）。上一版文档还写着「flake 给的是
   1.99.1，需要换网络环境再固定」——那一步已经做完了。
 - `scripts/build.sh` 仍会检查 rustc 版本，非 1.95.x 直接拒绝并说明原因
   （`ALLOW_ANY_RUSTC=1` 可放行）。历史基线也是 1.95 构建的，所以这条约束同时让
   新旧数据可比。
 
-### 0.2 dynamecs 的三条 bench 换了采集口径（与旧版不可比）
+### 0.2 olmecs 的三条 bench 换了采集口径（与旧版不可比）
 
 旧版 `RandomBench` / `LifecycleBench` / `WorldBench` 直接调用裸 store
 （`newSparseSet`/`insert`/`getComponent`/`cmapV`），绕过了世界、System monad
 和 entity handle。测出来的数字**不是用户写的那条路径**，而且掩盖了真实问题。
 
 2026-12-04 起它们走标准接口：`newWorld` 建世界、`spawn`/`despawn` 增删、
-`getC` 读取。代价是三条 dynamecs 行整体变慢，**这是口径变化，不是实现退化**：
+`getC` 读取。代价是三条 olmecs 行整体变慢，**这是口径变化，不是实现退化**：
 
 | 行 | 旧（裸 store） | 新（标准接口） |
 |---|---|---|
@@ -80,16 +81,16 @@ legion 的 `scale-1M`：1.95 是 0.459、1.100 是 0.320，**方向相反**（�
 `random-access` 里包含 `runSystem` 与 entity handle；`many-archetypes` 的旧行
 早于「按实体配对」改动，本来就是另一个 benchmark。**跨版本比较这三行没有意义。**
 
-顺带一句历史：旧表里 dynamecs 的 `scale-*` 曾整体偏高约 2 倍（`scale-1000000`
+顺带一句历史：旧表里 olmecs 的 `scale-*` 曾整体偏高约 2 倍（`scale-1000000`
 0.358 vs 实际 0.166），原因是 `ScaleBench` 的循环被优化器折叠了。已修，本表是
 重采后的数据。
 
-### 0.2b 其余 dynamecs 行也改成了游戏 API（2026-12-04 第二次）
+### 0.2b 其余 olmecs 行也改成了游戏 API（2026-12-04 第二次）
 
 §0.2 只迁了三条。`sparse-*`、`shapes-*`、`many-archetypes`、`scale-*` 当时仍然
-绕过 `World`，直接调 `Dynamecs.SimdLanes.joinSimdN`、`Dynamecs.BroadPhase` 和裸
-`SparseSet`。这些是**引擎内核**，不是 `Dynamecs` 顶层导出的游戏 API；`examples/Asteroids.hs`
-和 README 的入门代码用的都是后者。把内核数字放进 dynamecs 那一列，等于让读者以为
+绕过 `World`，直接调 `Olmecs.SimdLanes.joinSimdN`、`Olmecs.BroadPhase` 和裸
+`SparseSet`。这些是**引擎内核**，不是 `Olmecs` 顶层导出的游戏 API；`examples/Asteroids.hs`
+和 README 的入门代码用的都是后者。把内核数字放进 olmecs 那一列，等于让读者以为
 `spawn`/`mapC` 能跑出 0.25 ns/visited。
 
 现在四条都改成 `newWorld` / `spawn`+`insertC` / `mapC` / `getC`。数字变化如下：
@@ -110,7 +111,7 @@ legion 的 `scale-1M`：1.95 是 0.459、1.100 是 0.320，**方向相反**（�
 **这不是实现退化，是口径变化。** 游戏 API 的 `mapC` 作用在**类型化的组件值**上
 （`Position`/`Velocity` 的 Generic 表示，读出来是值、写回去也是值），内核层直接对
 float 泳道发 `addps`。后者快一个数量级，但普通用户拿不到——除非自己 import
-`Dynamecs.SimdLanes` 并手工搭 archetype 数组，那是另一个引擎。
+`Olmecs.SimdLanes` 并手工搭 archetype 数组，那是另一个引擎。
 
 **这次改动本身也带来一个真实优化**：`mapC` 的两组件 join 以前无条件按实体查稀疏
 槽位，即使两个 store 的 dense 顺序完全相同（同一次 `spawn` 写入的常见情况）。
@@ -118,7 +119,7 @@ float 泳道发 `addps`。后者快一个数量级，但普通用户拿不到—
 2.82 → 2.63 ns/visited（7%）；不同序时行为不变。这条有两条定向测试
 （同序、反序各一），并用变异测试确认同序分支真的被执行。
 
-**结论必须重写**：dynamecs 在这个口径下不再是 9/11 第一。11 个基础场景里只有
+**结论必须重写**：olmecs 在这个口径下不再是 9/11 第一。11 个基础场景里只有
 `random-access` 仍是第一（10.68，bevy 11.07、hecs 16.24），其余都被 hecs / bevy /
 shipyard / legion 超过。这是标准 API 的真实成本，不是测量错误。
 
@@ -198,7 +199,7 @@ dense 顺序只在 insert/delete 时变，固定步长的游戏里重复 join �
 | spawn 2 元组 | 36.9 | **28.6** |
 | `lifecycle` | 40.37 | **33.0** ns/entity/cycle |
 
-`lifecycle` 从第 4 升到第 3（legion 26.4、hecs 29.4、dynamecs 33.0、specs 38.4）。
+`lifecycle` 从第 4 升到第 3（legion 26.4、hecs 29.4、olmecs 33.0、specs 38.4）。
 
 给 `despawn` 加 INLINE 反而让 lifecycle 变慢（32.7 → 34.4，A/B 四轮一致），已不加。
 
@@ -214,7 +215,7 @@ dense 顺序只在 insert/delete 时变，固定步长的游戏里重复 join �
 已为三者补上真正的 `P8`/`V8`（`f32` + 七元组）与 8 lane 查询路径。修复后的比值
 `f32x8 / f32x4`：
 
-| | baseline | dynamecs | hecs | bevy_ecs | shipyard | legion | flecs | specs |
+| | baseline | olmecs | hecs | bevy_ecs | shipyard | legion | flecs | specs |
 |---|---|---|---|---|---|---|---|---|
 | 比值 | 2.14 | 2.76 | 1.24 | **0.86** | 1.24 | 1.90 | 1.55 | 0.99 |
 
@@ -234,7 +235,7 @@ archetype 布局让它比 16 字节的更快命中缓存行边界。这恰好说
 `update_ns / ns_per_visited` 反推可以验证前者得 64006、后者得 8000。**两个不同的
 单位放在同一行比较。** 改为 8 个各 1000 元素后，所有行反推值都是 7999–8001。
 
-**`parse_hs` 曾把 dynamecs 的 checksum 硬编码为 0**：现在把真实值取出来——
+**`parse_hs` 曾把 olmecs 的 checksum 硬编码为 0**：现在把真实值取出来——
 `shapes-*` 取 `after 2000: 2000` 读回值、`random-access` 取 `checksum 4999950000`、
 `many-archetypes` 取 `checksum: pos[0] = 2002.0`（该行在计时行**之后**打印，
 所以改在 awk 的 `END` 块输出）。`scale-*` 本来就不打印 checksum，
@@ -252,48 +253,75 @@ archetype 布局让它比 16 字节的更快命中缓存行边界。这恰好说
 前两项是新增 32 M/64 M 点后才暴露的。**不能和真正的 API 限制混在一起**：
 `specs` 的 32/64 M 不是「没做」，是**做不了**；`flecs` 的 64 M 是**做崩了**。
 
+### 0.6 apecs 这一列是「未调优的默认存储」
+
+apecs 0.10.1 是这批 Haskell ECS 里最成熟的对照。它的组件存储是可替换的：
+
+- `Map`（默认）：`Data.IntMap.Strict`，O(log n)，永远正确；
+- `Cache` / `SCache` / `UCache`：带一个容量固定的缓存层，容量在**类型里**写死。
+
+本表全部用 `Map`。原因不是它好看，而是另外几种要求每个组件写一个编译期容量，
+一旦混用，`sparse-*` 和 `scale-*` 就不是同一个引擎了；apecs 自己的 benchmark
+也把 `Map` 单列为 "raw" 一档。**所以 apecs 这一列是下界，不是 apecs 调优后的
+水平**——它能回答「默认配置下 apecs 在这里要花多少」，不能回答「apecs 最快能到
+多少」。
+
+两个直接后果，读表时要记住：
+
+| 后果 | 表现 |
+|---|---|
+| 所有 bulk 行约 125–455 ns/entity | `Map` 每次 `explGet`/`explSet` 都要做一次 `IntMap` 查找 |
+| `scale-*` 只到 1 M | `Map` 一个实体两个组件就是两棵 `IntMap`；64 M 会测到 swap |
+
+`hs/apecs/ScaleBench.hs` 里写明了截断点，`run.sh` 用真实的 `n/a` 补齐 4 M–64 M，
+而不是借用小尺寸的数字外推。
+
 ---
 
 ## 1. 十一个基础场景
 
-| 场景 | baseline | **dynamecs** | hecs | bevy_ecs | shipyard | legion | flecs | specs |
-|---|---|---|---|---|---|---|---|---|
-| `sparse-1` | 0.147 | 1.049 | **0.656** | 3.673 | 1.337 | 1.484 | 8.754 | 96.030 |
-| `sparse-10` | 0.129 | 0.993 | **0.477** | 1.201 | 1.108 | 0.574 | 1.021 | 12.642 |
-| `sparse-50` | 0.155 | 0.984 | 0.541 | 1.024 | 1.044 | 0.547 | **0.332** | 4.608 |
-| `sparse-90` | 0.155 | 0.983 | 0.515 | 0.997 | 1.056 | 0.535 | **0.264** | 3.706 |
-| `sparse-100` | 0.155 | 0.983 | 0.506 | 0.995 | 1.016 | 0.533 | **0.254** | 3.585 |
-| `shapes-f32x2` | 0.821 | 0.995 | **0.482** | 1.197 | 1.089 | 0.582 | 1.030 | 12.597 |
-| `shapes-f32x4` | 1.719 | 1.856 | **1.031** | 2.189 | 1.167 | 1.265 | 1.918 | 12.527 |
-| `shapes-f32x8` | 3.680 | 3.558 | **1.275** | 1.880 | 1.442 | 2.398 | 2.966 | 12.434 |
-| `random-access` | 0.678 | **10.483** | 16.240 | 11.071 | 36.244 | 14.936 | 64.304 | — |
-| `lifecycle` | 0.066 | 30.50 | 29.410 | 61.033 | 56.658 | **26.377** | 664.296 | 38.369 |
-| `many-archetypes` | 0.367 | **0.680** | 0.261 | 0.600 | **0.226** | 0.711 | — | 2.433 |
+| 场景 | baseline | **olmecs** | hecs | bevy_ecs | shipyard | legion | flecs | specs | apecs |
+|---|---|---|---|---|---|---|---|---|---|
+| `sparse-1` | 0.147 | 1.076 | **0.656** | 3.673 | 1.337 | 1.484 | 8.754 | 96.030 | 125.323 |
+| `sparse-10` | 0.129 | 0.996 | **0.477** | 1.201 | 1.108 | 0.574 | 1.021 | 12.642 | 226.338 |
+| `sparse-50` | 0.155 | 0.953 | 0.541 | 1.024 | 1.044 | 0.547 | **0.332** | 4.608 | 247.131 |
+| `sparse-90` | 0.155 | 0.919 | 0.515 | 0.997 | 1.056 | 0.535 | **0.264** | 3.706 | 259.008 |
+| `sparse-100` | 0.155 | 0.945 | 0.506 | 0.995 | 1.016 | 0.533 | **0.254** | 3.585 | 267.653 |
+| `shapes-f32x2` | 0.821 | 0.916 | **0.482** | 1.197 | 1.089 | 0.582 | 1.030 | 12.597 | 199.898 |
+| `shapes-f32x4` | 1.719 | 1.734 | **1.031** | 2.189 | 1.167 | 1.265 | 1.918 | 12.527 | 242.784 |
+| `shapes-f32x8` | 3.680 | 3.324 | **1.275** | 1.880 | 1.442 | 2.398 | 2.966 | 12.434 | 332.290 |
+| `random-access` | 0.678 | **10.215** | 16.240 | 11.071 | 36.244 | 14.936 | 64.304 | — | 128.132 |
+| `lifecycle` | 0.066 | 29.23 | 29.410 | 61.033 | 56.658 | **26.377** | 664.296 | 38.369 | 93.26 |
+| `many-archetypes` | 0.367 | **0.623** | 0.261 | 0.600 | **0.226** | 0.711 | — | 2.433 | 148.640 |
 
-**dynamecs 在 11 个基础场景里第一的只有 1 个**：`random-access`（10.48，bevy 11.07、
+**olmecs 在 11 个基础场景里第一的只有 1 个**：`random-access`（10.22，bevy 11.07、
 hecs 16.24）。其余十项都被超过，但差距已经比口径刚改时小得多：
 
-- **`sparse-*` 仍输给 hecs**（0.51–0.66 对 0.98–1.05，慢 1.5–2.0 倍）。同一 workload
+- **`sparse-*` 仍输给 hecs**（0.51–0.66 对 0.92–1.08，慢 1.4–2.0 倍）。同一 workload
   的内核层是 0.25–0.36，但那是 `SimdLanes` 的数字；标准 API 的 `mapC` 逐个读写类型化
-  组件。§0.2c/§0.2d 的内部优化已经把这条从 2.6 压到 0.98。
-- **`shapes-*` 输给 hecs**（0.995/1.856/3.558 对 0.482/1.031/1.275，慢 2.1/1.8/2.8 倍），
+  组件。§0.2c/§0.2d 的内部优化已经把这条从 2.6 压到 0.92–1.08。
+- **`shapes-*` 输给 hecs**（0.916/1.734/3.324 对 0.482/1.031/1.275，慢 1.9/1.7/2.6 倍），
   成本随宽度近似线性上升——这是标量循环的签名，不是 SIMD。`f32x8` 仍只赢 specs。
-- **`lifecycle` 第 3**（30.50；legion 26.38、hecs 29.41 更快，specs 38.37 更慢）。
+- **`lifecycle` 第 2**（29.23；legion 26.38 更快、hecs 29.41 略慢、specs 38.37 更慢）。
   这条走完整 `spawn`/`despawn`：分配器发号与归还、`despawn` 遍历世界里每一个 store。
-- **`many-archetypes` 第 4**（0.680；shipyard 0.23、hecs 0.26、bevy 0.60 更快，
-  legion 0.71 更慢）。dynamecs 的 `Position` 只有一个稠密数组，没有 8 个 archetype
-  要走；0.68 是单组件 `mapC` 的逐实体成本，不是 broad-phase 成本。
+- **`many-archetypes` 第 4**（0.623；shipyard 0.23、hecs 0.26、bevy 0.60 更快，
+  legion 0.71 更慢）。olmecs 的 `Position` 只有一个稠密数组，没有 8 个 archetype
+  要走；0.62 是单组件 `mapC` 的逐实体成本，不是 broad-phase 成本。
+- **apecs 这一列不进名次讨论**：全部 11 项都在 93–332 ns，比最慢的 Rust 框架
+  （多数场景是 specs）还慢一个数量级以上。它是 apecs 未调优 `Map` 存储的下界，
+  §0.6 说明了为什么不用 `Cache`。
 
 这些是**当前标准 API 的真实成本**，不是测量问题。内核层（`SimdLanes`/`SimdArch`）
-仍然快，但它不在 `Dynamecs` 顶层，用户要自己搭 archetype 数组才能拿到；把它写进
-这一列就是把内核当成产品。想看内核数字，见 dynamecs 仓库 README 的
+仍然快，但它不在 `Olmecs` 顶层，用户要自己搭 archetype 数组才能拿到；把它写进
+这一列就是把内核当成产品。想看内核数字，见 olmecs 仓库 README 的
 「 specialised engines」一节，两组数分开列。
 
-### 命中率：dynamecs 几乎没有查询建立成本
+### 命中率：olmecs 几乎没有查询建立成本
 
 | | 1% | 10% | 50% | 90% | 100% | 摆幅 |
 |---|---|---|---|---|---|---|
-| **dynamecs** | 1.049 | 0.993 | 0.984 | 0.983 | 0.983 | **1.07x** |
+| **olmecs** | 1.076 | 0.996 | 0.953 | 0.919 | 0.945 | **1.17x** |
+| apecs | 125.323 | 226.338 | 247.131 | 259.008 | 267.653 | **2.14x** |
 | hecs | 0.656 | 0.477 | 0.541 | 0.515 | 0.506 | 1.30x |
 | shipyard | 1.337 | 1.108 | 1.044 | 1.056 | 1.016 | 1.32x |
 | bevy_ecs | 3.673 | 1.201 | 1.024 | 0.997 | 0.995 | 3.69x |
@@ -301,17 +329,17 @@ hecs 16.24）。其余十项都被超过，但差距已经比口径刚改时小�
 | flecs | 8.754 | 1.021 | 0.332 | 0.264 | 0.254 | **34.5x** |
 | specs | 96.030 | 12.642 | 4.608 | 3.706 | 3.585 | **26.8x** |
 
-dynamecs 的 1.05x 摆幅同样说明它的每次查询固定开销基本为零——变慢不是因为
+olmecs 的 1.17x 摆幅同样说明它的每次查询固定开销基本为零——变慢不是因为
 查询建立，而是因为每访问一个实体要读写类型化组件（约 1.0 ns）。flecs / specs 1% 命中率的数字（8.8 / 96.0）几乎全是
 查询建立与调度器开销——34.5 倍摆幅就是 archetype ECS 的签名。
 
 ### 组件宽度：标准 API 是逐字段标量，成本随宽度上升
 
-| dynamecs 游戏 API | 实测 | 相对 f32x2 | hecs | 相对 hecs |
+| olmecs 游戏 API | 实测 | 相对 f32x2 | hecs | 相对 hecs |
 |---|---|---|---|---|
-| `f32x2` | 0.995 | 1.00x | 0.482 | 2.1x 慢 |
-| `f32x4` | 1.856 | 1.87x | 1.031 | 1.8x 慢 |
-| `f32x8` | 3.558 | 3.58x | 1.275 | 2.8x 慢 |
+| `f32x2` | 0.916 | 1.00x | 0.482 | 1.9x 慢 |
+| `f32x4` | 1.734 | 1.89x | 1.031 | 1.7x 慢 |
+| `f32x8` | 3.324 | 3.63x | 1.275 | 2.6x 慢 |
 
 字段数翻倍时成本约翻 1.8–1.9 倍，与「每个 float 一次读、一次写」的标量模型一致；
 这不是 SIMD 的宽度成本，因为标准 API 的 `mapC` 根本没有发 `addps`。旧表里
@@ -320,30 +348,35 @@ dynamecs 的 1.05x 摆幅同样说明它的每次查询固定开销基本为零�
 ---
 ## 2. 规模扩展：1 K → 64 M
 
-| 实体数 | baseline | **dynamecs** | hecs | bevy_ecs | shipyard | legion | flecs | specs |
-|---|---|---|---|---|---|---|---|---|
-| 1 000 | 0.129 | 0.995 | **0.499** | 1.033 | 4.878 | 0.451 | 1.973 | 21.798 |
-| 10 000 | 0.146 | 0.983 | **0.537** | 0.554 | 4.807 | 0.304 | 0.409 | 4.628 |
-| 100 000 | 0.194 | 0.986 | 0.547 | 0.507 | 4.862 | 0.303 | **0.260** | 2.815 |
-| 1 000 000 | 0.191 | 0.980 | 0.545 | 0.497 | 4.857 | 0.295 | **0.233** | 2.616 |
-| 4 000 000 | 0.254 | 1.051 | 0.592 | 0.574 | 4.903 | 0.384 | **0.317** | 2.640 |
-| 16 000 000 | 0.555 | 1.061 | 0.882 | 0.881 | 4.970 | 0.645 | 0.689 | 2.780 |
-| 32 000 000 | 0.677 | 1.069 | 0.767 | 0.931 | 6.248 | 0.673 | 0.735 | — |
-| 64 000 000 | **0.644** | 1.078 | 0.924 | 0.938 | 5.099 | **0.669** | — | — |
+| 实体数 | baseline | **olmecs** | hecs | bevy_ecs | shipyard | legion | flecs | specs | apecs |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 000 | 0.129 | 0.919 | **0.499** | 1.033 | 4.878 | 0.451 | 1.973 | 21.798 | 207.670 |
+| 10 000 | 0.146 | 0.945 | **0.537** | 0.554 | 4.807 | 0.304 | 0.409 | 4.628 | 363.946 |
+| 100 000 | 0.194 | 0.969 | 0.547 | 0.507 | 4.862 | 0.303 | **0.260** | 2.815 | 367.612 |
+| 1 000 000 | 0.191 | 0.972 | 0.545 | 0.497 | 4.857 | 0.295 | **0.233** | 2.616 | 454.908 |
+| 4 000 000 | 0.254 | 1.051 | 0.592 | 0.574 | 4.903 | 0.384 | **0.317** | 2.640 | — |
+| 16 000 000 | 0.555 | 1.056 | 0.882 | 0.881 | 4.970 | 0.645 | 0.689 | 2.780 | — |
+| 32 000 000 | 0.677 | 1.065 | 0.767 | 0.931 | 6.248 | 0.673 | 0.735 | — | — |
+| 64 000 000 | **0.644** | 1.065 | 0.924 | 0.938 | 5.099 | **0.669** | — | — | — |
 
-**dynamecs 名次（只算 ECS 框架）：1 K 第 3、10 K–32 M 第 5、64 M 第 4。**
-0.98–1.08 ns/entity，比 hecs（0.50–0.92）慢 1.2–2.0 倍；大尺寸上差距收到 1.2–1.4 倍。
+**olmecs 名次（只算 ECS 框架）：1 K 第 3、10 K–32 M 第 5、64 M 第 4。**
+0.92–1.07 ns/entity，比 hecs（0.50–0.92）慢 1.2–1.8 倍；大尺寸上差距收到 1.2 倍。
 
-曲线几乎完全平坦：1 K → 64 M 只漂移 **1.08x**，而 hecs 漂移 1.9x、baseline 5.0x。
+apecs 在这一节只走到 1 M（§0.6）：207 → 455 ns/entity，而且**随规模变慢**，
+与 olmecs 的平坦相反——`IntMap` 的 log n 和缓存缺失都进了热路径。4 M 以上是
+真实的 `n/a`，不是没测。
+
+曲线几乎完全平坦：1 K → 64 M 只漂移 **1.16x**，而 hecs 漂移 1.9x、baseline 5.0x。
 原因是它每个实体固定花 ~1.0 ns 在类型化组件读写上，工作集离开缓存后内存延迟被
-计算掩盖。**平坦不等于快**，但它让 dynamecs 在 16 M 以上比 hecs 更接近 baseline。
+计算掩盖。**平坦不等于快**，但它让 olmecs 在 16 M 以上比 hecs 更接近 baseline。
 
 ### 各段增速
 
 | impl | 1K→10K | 10K→100K | 100K→1M | 1M→4M | 4M→16M | 16M→32M | 32M→64M |
 |---|---|---|---|---|---|---|---|
 | baseline | 1.14x | 1.32x | 0.99x | 1.33x | 2.18x | 1.22x | 0.95x |
-| dynamecs | 0.99x | 1.00x | 0.99x | 1.07x | 1.01x | 1.01x | 1.01x |
+| olmecs | 1.03x | 1.03x | 1.00x | 1.08x | 1.00x | 1.01x | 1.00x |
+| apecs | 1.75x | 1.01x | 1.24x | — | — | — | — |
 | hecs | 1.08x | 1.02x | 1.00x | 1.09x | 1.49x | 0.87x | 1.21x |
 | bevy_ecs | 0.54x | 0.92x | 0.98x | 1.16x | 1.53x | 1.06x | 1.01x |
 | shipyard | 0.99x | 1.01x | 1.00x | 1.01x | 1.01x | 1.26x | 0.82x |
@@ -351,7 +384,7 @@ dynamecs 的 1.05x 摆幅同样说明它的每次查询固定开销基本为零�
 | flecs | 0.21x | 0.64x | 0.90x | 1.36x | 2.17x | 1.07x | — |
 | specs | 0.21x | 0.61x | 0.93x | 1.01x | 1.05x | — | — |
 
-### 4 M 那道坎是 baseline/hecs 的台阶，dynamecs 没有
+### 4 M 那道坎是 baseline/hecs 的台阶，olmecs 没有
 
 | baseline | 1 M | 4 M | 16 M | 32 M | 64 M |
 |---|---|---|---|---|---|
@@ -359,19 +392,19 @@ dynamecs 的 1.05x 摆幅同样说明它的每次查询固定开销基本为零�
 | 每步增长 | — | 1.33x | 2.18x | 1.22x | 0.95x |
 
 baseline（裸 `Vec`，无实体层）在 1 M → 4 M 之间工作集离开 L3，4 M → 16 M 再跳
-2.18x；hecs 也在 4 M→16 M 涨 1.49x。这正是「内存受限」的形状。dynamecs 这条曲线
+2.18x；hecs 也在 4 M→16 M 涨 1.49x。这正是「内存受限」的形状。olmecs 这条曲线
 没有这个台阶，因为它在每个实体上先付了 ~1.0 ns 的指令成本，内存延迟不是瓶颈。
-**不要把它读成「dynamecs 的缓存行为更好」**：同一条曲线在 1 K 就已经是这个高度。
+**不要把它读成「olmecs 的缓存行为更好」**：同一条曲线在 1 K 就已经是这个高度。
 
-总漂移（以 1 K 为 1.0）：dynamecs **1.08x**、hecs 1.9x、baseline 5.0x。注意 `<1.0x`
+总漂移（以 1 K 为 1.0）：olmecs **1.16x**、hecs 1.9x、baseline 5.0x。注意 `<1.0x`
 的几项不是「大世界更快」，而是小尺寸被固定成本主导。**不要拿 1 K 做归一化基线**。
 
 ---
 
 ## 3. 并行：核心 API 没有并行迭代器
 
-`Dynamecs` 的核心 API 只有单线程的 `mapC`，没有 parallel 版本，所以本表不再包含
-`parallel-*` 场景。此前那一节测的是 `Dynamecs.SimdLanes` 的裸 `ArchN` 分块循环
+`Olmecs` 的核心 API 只有单线程的 `mapC`，没有 parallel 版本，所以本表不再包含
+`parallel-*` 场景。此前那一节测的是 `Olmecs.SimdLanes` 的裸 `ArchN` 分块循环
 ——引擎层，不是核心 API；对应的 bench 与数据行都已删除。以后若给核心 API 增加
 并行迭代器，再按同样的标准接口补测。
 
@@ -380,43 +413,52 @@ baseline（裸 `Vec`，无实体层）在 1 M → 4 M 之间工作集离开 L3�
 | 场景 | 谁好 | 谁差 |
 |---|---|---|
 | `sparse-1` | hecs 0.656 | specs 96.030（差 146 倍） |
-| `sparse-100` | flecs 0.254 | specs 3.585；dynamecs 0.983 只赢 specs |
-| `shapes-f32x2` | hecs 0.482 | specs 12.597；dynamecs 0.995 |
-| `shapes-f32x4` | hecs 1.031 | specs 12.527；dynamecs 1.856 |
-| `shapes-f32x8` | hecs 1.275 | specs 12.434；dynamecs 3.558 |
-| `random-access` | **dynamecs 10.483** | flecs 64.304、shipyard 36.244 |
+| `sparse-100` | flecs 0.254 | specs 3.585；olmecs 0.945 只赢 specs |
+| `shapes-f32x2` | hecs 0.482 | specs 12.597；olmecs 0.916 |
+| `shapes-f32x4` | hecs 1.031 | specs 12.527；olmecs 1.734 |
+| `shapes-f32x8` | hecs 1.275 | specs 12.434；olmecs 3.324 |
+| `random-access` | **olmecs 10.215** | flecs 64.304、shipyard 36.244 |
 | `lifecycle` | legion 26.377 / hecs 29.410 | **flecs 664.296**，比次差的 shipyard(56.658) 差 11.7 倍 |
-| `many-archetypes` | shipyard 0.226 / hecs 0.261 | specs 2.433；dynamecs 0.680 |
+| `many-archetypes` | shipyard 0.226 / hecs 0.261 | specs 2.433；olmecs 0.623 |
 
-- **dynamecs 只在 `random-access` 一项第一。** 其余基础场景它比 hecs 慢 1.5–2.8 倍，
+- **olmecs 只在 `random-access` 一项第一。** 其余基础场景它比 hecs 慢 1.4–2.6 倍，
   `shapes-f32x8` 只赢 specs。这不是 bench 的选择问题，是标准 API 的逐实体成本。
 - **shipyard 是双面性最强的。** `many-archetypes` 第一（0.226），`random-access`
   倒数第二（36.244，比 hecs 慢 2.2 倍、比 bevy 慢 3.3 倍）。
 - **bevy 的 `shapes-f32x8` 比 `f32x4` 更快**（1.880 vs 2.189）——见 §0.3，
   这是可复现的布局效应，也是唯一在多列中「加宽反而变快」的框架。
-- **legion 是 `lifecycle` 第一（26.377）**，在 64 M 也是 0.669，远快于 dynamecs 的
-  1.078；但 `shapes-f32x8` 是第三（2.398，比 hecs 慢 88%）。
+- **legion 是 `lifecycle` 第一（26.377）**，在 64 M 也是 0.669，远快于 olmecs 的
+  1.065；但 `shapes-f32x8` 是第三（2.398，比 hecs 慢 88%）。
 - **specs 在 `sparse-1` 与 `many-archetypes` 上被甩开一个数量级**，但 `lifecycle`
   第四（38.369），比 bevy 与 shipyard 都快。
+- **apecs 是唯一不进排序讨论的框架**：11 个基础场景全部 93–332 ns，比 olmecs
+  慢 100–280 倍，比最慢的 Rust 框架也慢。但这是未调优 `Map` 的下界（§0.6），
+  不能拿它证明 apecs 的设计差。
 
 只跑一个 `pos_vel` 会把上面每一条都藏掉。
 
 ---
 
-## 5. 两处不是同类比较
+## 5. 三处不是同类比较
 
 **`baseline` 不是 ECS。** 它是裸 `Vec` 循环，显示「算术本身要多少钱」。赢它没有
 标准游戏 API 相对 baseline：`sparse-*` 慢
-6.5–7.6 倍、`shapes-*` 慢 0.97–1.2 倍（`f32x8` 已经快过裸 `Vec`）、
-`many-archetypes` 慢 1.9 倍、`4 M` 慢 4.1 倍、`random-access` 慢 15.5 倍、
-`lifecycle` **慢 500 倍**（baseline 根本没有实体句柄）。
+6.1–7.3 倍、`shapes-*` 慢 0.90–1.12 倍（`f32x8` 已经快过裸 `Vec`）、
+`many-archetypes` 慢 1.7 倍、`4 M` 慢 4.1 倍、`random-access` 慢 15.1 倍、
+`lifecycle` **慢 443 倍**（baseline 根本没有实体句柄）。
 
 **布局没有固定。** Rust baseline 把每个泳道放各自数组（`pos[l * WORLD + i]`）；
-dynamecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错布局是 SIMD
+olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错布局是 SIMD
 内核一次 `addps` 覆盖整个组件的前提，但标准 API 的 `mapC` 是标量循环，用不到它。
-所以本表 dynamecs 的 `shapes-*` 数字既不是「交错布局的代价」也不是「向量化的
+所以本表 olmecs 的 `shapes-*` 数字既不是「交错布局的代价」也不是「向量化的
 收益」，就是逐字段读写的成本。内核层（`SimdLanes`）在同一布局上能到 0.13–0.69，
 但那不在这一列。
+
+**apecs 用的是未调优的 `Map`，不是它最快的配置。** `Cache`/`SCache`/`UCache`
+是另一套带固定容量的存储，apecs 自己的 benchmark 把它们单列。本表选 `Map`，
+是为了让 11 个场景用同一个引擎、并让 `scale-*` 有可解释的上限（1 M）。所以
+apecs 的 93–332 ns 是**默认配置的成本**，不能当成 apecs 的性能上限；反过来，
+也不能因为它慢就推断 olmecs 的设计更好——两者比的不是同一个存储策略。详见 §0.6。
 
 ---
 
@@ -445,18 +487,18 @@ dynamecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错
 
 ## 7. 哪些能引用，哪些不能
 
-- **dynamecs 在 11 个基础场景里第一的只有 `random-access`**（10.483，bevy 11.071、
-  hecs 16.240）。`lifecycle` 第 3、`many-archetypes` 第 4，其余 bulk 场景排在
+- **olmecs 在 11 个基础场景里第一的只有 `random-access`**（10.215，bevy 11.071、
+  hecs 16.240）。`lifecycle` 第 2、`many-archetypes` 第 4，其余 bulk 场景排在
   hecs/bevy/shipyard/legion 之后。这是标准游戏 API 的数字。
-- **dynamecs 的查询建立成本基本为零**：`sparse-*` 摆幅 1.07x，对照 flecs 34.5x、
+- **olmecs 的查询建立成本基本为零**：`sparse-*` 摆幅 1.17x，对照 flecs 34.5x、
   specs 26.8x。
-- **dynamecs 的规模曲线几乎完全平坦**（1 K–64 M 漂移 1.08x），高度是 0.98–1.08
+- **olmecs 的规模曲线几乎完全平坦**（1 K–64 M 漂移 1.16x），高度是 0.92–1.07
   ns/entity，**名次 3–5**。平坦不等于快，但大尺寸上差距明显收窄。
 - **flecs 的固定成本/命中成本权衡**：`sparse-1` 8.754 → `sparse-100` 0.254
   （34.5 倍），建世界 16.6 倍于 hecs；但 `lifecycle` 664.3 是末位。
-- **4 M 台阶属于 baseline/hecs，不属于 dynamecs**：baseline 1.33x 后 2.18/1.22/0.95，
-  hecs 4M→16M 涨 1.49x；dynamecs 每个区间都在 ±8% 内。
-- **dynamecs 的 SIMD/archetype 引擎不在本表**：它们不通过 `Dynamecs` 顶层导出，
+- **4 M 台阶属于 baseline/hecs，不属于 olmecs**：baseline 1.33x 后 2.18/1.22/0.95，
+  hecs 4M→16M 涨 1.49x；olmecs 每个区间都在 ±8% 内（1.00–1.08x）。
+- **olmecs 的 SIMD/archetype 引擎不在本表**：它们不通过 `Olmecs` 顶层导出，
   对应的 bench 已从仓库删除。旧 README 里的 0.13–0.69 不能引用。
 - **排序会反转**：shipyard 赢 `many-archetypes`、legion 赢 `lifecycle`、
   bevy 的 `f32x8` 快过 `f32x4`。
@@ -464,7 +506,7 @@ dynamecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错
 不要用：
 
 - **任何非 rustc 1.95.x 构建的 bevy 数字**（§0.1，会低估 2–3 倍且不报错）。
-- **把本表任何 dynamecs 行和旧版对比**（§0.2/§0.2b 口径变了，§0.2c 又做了一次
+- **把本表任何 olmecs 行和旧版对比**（§0.2/§0.2b 口径变了，§0.2c 又做了一次
   内部优化；`sparse-*` 最终是 0.98–1.05，不是 2.6）。
 
 本文 §0.3–0.5 描述的缺陷都已修掉，对应的旧表已删除，不随仓库发布——一份已知有错、
@@ -476,20 +518,23 @@ dynamecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错
 ## 8. 剩余项
 
 已修：§0.3–0.5 全部；§0.1 已定位，并在 flake 与构建脚本两处固定。
-2026-12-04 又改了口径（§0.2b）：所有 dynamecs 行都走标准游戏 API。
+2026-12-04 又改了口径（§0.2b）：所有 olmecs 行都走标准游戏 API。
 
 仍待处理，按影响排序：
 
-1. **标准 API 的逐实体成本是 2.5–2.7 ns，比 hecs 慢 3–5 倍。** 这是当前最大的
-   性能缺口，也是唯一值得做的方向：让 `mapC` 的 join 在内核里走向量路径，而不是
-   在类型化组件上逐字段读写。改它属于存储/API 设计变更，不能靠改 bench 解决。
+1. **标准 API 的逐实体成本是 0.92–1.07 ns，比 hecs 慢 1.2–1.8 倍。** 这是当前
+   最大的性能缺口，也是唯一值得做的方向：让 `mapC` 的 join 在内核里走向量路径，
+   而不是在类型化组件上逐字段读写。改它属于存储/API 设计变更，不能靠改 bench 解决。
 2. **`despawn` 随 store 数量线性增长**（1 store 61 ns，7 store 74 ns），`lifecycle`
-   因此排第 3；解法是实体位掩码，属于设计变更。
+   因此排第 2；解法是实体位掩码，属于设计变更。
 3. **查 `flecs` 的 64 M 段错误**（40 M 与 64 M SIGSEGV，32 M 正常）。它与
    `specs` 的 hibitset 2^24 上限都应写进 README/SCENARIOS.md。
 4. **`shapes-f64x2` 与 `dense`** 在 SCENARIOS.md 里定义了但没实现。
 5. **legion 在 1.95/1.100 下的 `scale-1M` 反转**（0.459 vs 0.320，新版更快）：
    影响小于 bevy，但说明这个表对工具链敏感的不止一列。
+6. **apecs 的 cache 存储没有测**（§0.6）。如果要回答「apecs 最快能到多少」，
+   应加一列 `SCache`/`UCache`，容量按场景写死；那会和现在的 `Map` 列不同引擎，
+   必须两列并存，不能替换。
 
 ---
 
@@ -511,7 +556,7 @@ The Glorious Glasgow Haskell Compilation System, version 9.14.1
 
 ```bash
 nix develop --command bash -c '
-  ./scripts/build.sh all   # Rust 需要网络取 crate；HS 用 DYNAMECS_SRC=../dynamecs
+  ./scripts/build.sh all   # Rust 需要网络取 crate；HS 用 OLMECS_SRC=../olmecs
   ./scripts/run.sh all     # CPU=6 RUNS=5，可覆盖
 '
 ```

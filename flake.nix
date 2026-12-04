@@ -1,16 +1,16 @@
 {
-  description = "Cross-framework ECS benchmark: Rust frameworks and dynamecs";
+  description = "Cross-framework ECS benchmark: Rust frameworks and olmecs";
 
-  # Design note: dynamecs is NOT a flake input here.
+  # Design note: olmecs is NOT a flake input here.
   #
   # A `path:` input to a sibling checkout forces the whole thing to be a git
   # repo with the dependency committed, and makes a pure-evaluation failure the
   # first thing a new user hits. Instead the build script takes the path:
   #
-  #   DYNAMECS_SRC=../dynamecs ./scripts/build-hs.sh
+  #   OLMECS_SRC=../olmecs ./scripts/build-hs.sh
   #
   # which is one env var, works from any layout, and lets you point the
-  # benchmark at a modified dynamecs checkout without a lock file dance.
+  # benchmark at a modified olmecs checkout without a lock file dance.
   #
   # Rust is pinned through rust-overlay rather than taken from nixpkgs. That is
   # not fussiness: results/RESULTS.md §0.1 shows rustc 1.99.x and 1.100.x
@@ -19,7 +19,7 @@
   # the wrong rustc is silently wrong for exactly one column, so the compiler
   # version is part of the measurement protocol, not an implementation detail.
   #
-  # Nix also provides the GHC that matches dynamecs' compiler. Cargo still pins
+  # Nix also provides the GHC that matches olmecs' compiler. Cargo still pins
   # its own crate versions, so wrapping it in a derivation would only add ways
   # to get the environment wrong.
   inputs = {
@@ -43,9 +43,9 @@
     devShells = forEachSystem (pkgs: {
       default = pkgs.mkShell {
         buildInputs = with pkgs; [
-          # Haskell side: the compiler dynamecs itself is built with, plus the
+          # Haskell side: the compiler olmecs itself is built with, plus the
           # packages it links against (vector, transformers). GHC alone has
-          # neither, and build.sh compiles dynamecs from source with -i, so the
+          # neither, and build.sh compiles olmecs from source with -i, so the
           # package database has to provide them.
           (haskell.packages.ghc914.ghcWithPackages (ps: [
             ps.vector

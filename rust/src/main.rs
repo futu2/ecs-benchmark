@@ -19,7 +19,7 @@
 //! framework|scenario|build_ns|update_ns|ns_per_visited|checksum
 //! ```
 //!
-//! The dynamecs side lives in `../hs` and prints the same format, so both can be
+//! The olmecs side lives in `../hs` and prints the same format, so both can be
 //! concatenated.
 
 mod scen;

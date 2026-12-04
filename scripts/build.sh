@@ -3,16 +3,20 @@
 #
 #   ./scripts/build.sh            # both sides
 #   ./scripts/build.sh rust       # Rust only
-#   ./scripts/build.sh hs         # Haskell only
+#   ./scripts/build.sh hs         # olmecs only
+#   ./scripts/build.sh apecs      # apecs only
 #
-# The Haskell side needs to know where dynamecs is. It defaults to the sibling
-# checkout; override with DYNAMECS_SRC if the layout differs.
+# The Haskell sides need to know where olmecs and apecs are. It defaults to the sibling
+# checkout; override with OLMECS_SRC if the layout differs.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 what=${1:-all}
-dynamecs_src=${DYNAMECS_SRC:-../dynamecs}
+olmecs_src=${OLMECS_SRC:-../olmecs}
+# apecs is vendored as a checkout of https://github.com/jonascarpay/apecs; the
+# library lives in the `apecs/` subdirectory of that repository.
+apecs_src=${APECS_SRC:-../apecs/apecs}
 
 build_rust() {
   echo "== Rust =="
@@ -53,16 +57,16 @@ build_rust() {
 
 build_hs() {
   echo "== Haskell =="
-  if [ ! -d "$dynamecs_src/src/Dynamecs" ]; then
-    echo "   dynamecs not found at $dynamecs_src" >&2
-    echo "   set DYNAMECS_SRC=/path/to/dynamecs" >&2
+  if [ ! -d "$olmecs_src/src/Olmecs" ]; then
+    echo "   olmecs not found at $olmecs_src" >&2
+    echo "   set OLMECS_SRC=/path/to/olmecs" >&2
     exit 1
   fi
   ghc_bin=${GHC:-ghc}
   out="$root/hs/build"
   mkdir -p "$out"
 
-  # dynamecs depends on `vector`, and a bare GHC does not have it. GHC_PKG_DB
+  # olmecs depends on `vector`, and a bare GHC does not have it. GHC_PKG_DB
   # lets the caller point at a package database that does; without it we rely
   # on the compiler's own (true for a nix-shell or a GHC configured with vector).
   dbargs=()
@@ -74,7 +78,37 @@ build_hs() {
     name=$(basename "$src" .hs)
     echo "   $name"
     "$ghc_bin" -O2 -threaded -rtsopts "${dbargs[@]}" \
-      -i"$dynamecs_src/src" \
+      -i"$olmecs_src/src" \
+      -outputdir "$out/obj/$name" \
+      -o "$out/$name" \
+      "$src"
+  done
+  echo "   $out/*"
+}
+
+build_apecs() {
+  echo "== apecs =="
+  if [ ! -d "$apecs_src/src/Apecs" ]; then
+    echo "   apecs not found at $apecs_src" >&2
+    echo "   set APECS_SRC=/path/to/apecs/apecs" >&2
+    return 1
+  fi
+  ghc_bin=${GHC:-ghc}
+  out="$root/hs/build-apecs"
+  mkdir -p "$out"
+
+  dbargs=()
+  if [ -n "${GHC_PKG_DB:-}" ]; then
+    dbargs=(-package-db "$GHC_PKG_DB")
+  fi
+
+  # apecs is compiled from source with -i, exactly like olmecs, so the package
+  # database only has to provide the boot libraries and `vector`.
+  for src in "$root"/hs/apecs/*.hs; do
+    name=$(basename "$src" .hs)
+    echo "   $name"
+    "$ghc_bin" -O2 -threaded -rtsopts "${dbargs[@]}" \
+      -i"$apecs_src/src" \
       -outputdir "$out/obj/$name" \
       -o "$out/$name" \
       "$src"
@@ -85,12 +119,14 @@ build_hs() {
 case "$what" in
   rust) build_rust ;;
   hs) build_hs ;;
+  apecs) build_apecs ;;
   all)
     build_rust
     build_hs
+    build_apecs
     ;;
   *)
-    echo "usage: $0 [all|rust|hs]" >&2
+    echo "usage: $0 [all|rust|hs|apecs]" >&2
     exit 2
     ;;
 esac
