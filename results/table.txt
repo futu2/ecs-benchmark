@@ -133,39 +133,39 @@ flecs 0.1|scale-16000000|0.0|5509862.8|0.6887|100.0
 flecs 0.1|scale-32000000|0.0|11758149.2|0.7349|100.0
 flecs 0.1|scale-64000000|n/a|n/a|n/a|n/a
 olmecs|sparse-1|0|0|1.076|100
-olmecs|sparse-10|0|0|0.996|1000
-olmecs|sparse-50|0|0|0.953|5000
-olmecs|sparse-90|0|0|0.919|9000
-olmecs|sparse-100|0|0|0.945|10000
-olmecs|shapes-f32x2|0|0|0.916|[0,0]=1
-olmecs|shapes-f32x4|0|0|1.734|[0,0]=1
-olmecs|shapes-f32x8|0|0|3.324|[0,0]=1
-olmecs|many-archetypes|0|0|0.623|8000.0
-olmecs|random-access|0|0|10.215|4999950000
-olmecs|lifecycle|0|0|29.23|9500
-olmecs|scale-1000|0|0|0.919|warmup
-olmecs|scale-10000|0|0|0.945|warmup
-olmecs|scale-100000|0|0|0.969|warmup
-olmecs|scale-1000000|0|0|0.972|warmup
-olmecs|scale-4000000|0|0|1.051|warmup
-olmecs|scale-16000000|0|0|1.056|warmup
-olmecs|scale-32000000|0|0|1.065|warmup
-olmecs|scale-64000000|0|0|1.065|warmup
-apecs 0.10.1|sparse-1|0|0|125.323|100
-apecs 0.10.1|sparse-10|0|0|226.338|1000
-apecs 0.10.1|sparse-50|0|0|247.131|5000
-apecs 0.10.1|sparse-90|0|0|259.008|9000
-apecs 0.10.1|sparse-100|0|0|267.653|10000
-apecs 0.10.1|shapes-f32x2|0|0|199.898|[0,0]=1
-apecs 0.10.1|shapes-f32x4|0|0|242.784|[0,0]=1
-apecs 0.10.1|shapes-f32x8|0|0|332.290|[0,0]=1
-apecs 0.10.1|many-archetypes|0|0|148.640|8000.0
-apecs 0.10.1|random-access|0|0|128.132|4999950000
-apecs 0.10.1|lifecycle|0|0|93.26|9500
-apecs 0.10.1|scale-1000|0|0|207.670|warmup
-apecs 0.10.1|scale-10000|0|0|363.946|warmup
-apecs 0.10.1|scale-100000|0|0|367.612|warmup
-apecs 0.10.1|scale-1000000|0|0|454.908|warmup
+olmecs|sparse-10|0|0|0.995|1000
+olmecs|sparse-50|0|0|0.985|5000
+olmecs|sparse-90|0|0|0.983|9000
+olmecs|sparse-100|0|0|0.946|10000
+olmecs|shapes-f32x2|0|0|0.925|[0,0]=1
+olmecs|shapes-f32x4|0|0|1.813|[0,0]=1
+olmecs|shapes-f32x8|0|0|3.674|[0,0]=1
+olmecs|many-archetypes|0|0|0.628|8000.0
+olmecs|random-access|0|0|10.155|4999950000
+olmecs|lifecycle|0|0|31.20|9500
+olmecs|scale-1000|0|0|0.916|warmup
+olmecs|scale-10000|0|0|0.944|warmup
+olmecs|scale-100000|0|0|0.951|warmup
+olmecs|scale-1000000|0|0|0.950|warmup
+olmecs|scale-4000000|0|0|1.018|warmup
+olmecs|scale-16000000|0|0|1.028|warmup
+olmecs|scale-32000000|0|0|1.045|warmup
+olmecs|scale-64000000|0|0|1.047|warmup
+apecs 0.10.1|sparse-1|0|0|122.657|100
+apecs 0.10.1|sparse-10|0|0|222.219|1000
+apecs 0.10.1|sparse-50|0|0|245.427|5000
+apecs 0.10.1|sparse-90|0|0|255.383|9000
+apecs 0.10.1|sparse-100|0|0|256.995|10000
+apecs 0.10.1|shapes-f32x2|0|0|198.922|[0,0]=1
+apecs 0.10.1|shapes-f32x4|0|0|235.392|[0,0]=1
+apecs 0.10.1|shapes-f32x8|0|0|327.334|[0,0]=1
+apecs 0.10.1|many-archetypes|0|0|142.108|8000.0
+apecs 0.10.1|random-access|0|0|124.939|4999950000
+apecs 0.10.1|lifecycle|0|0|92.15|9500
+apecs 0.10.1|scale-1000|0|0|198.840|warmup
+apecs 0.10.1|scale-10000|0|0|345.674|warmup
+apecs 0.10.1|scale-100000|0|0|344.913|warmup
+apecs 0.10.1|scale-1000000|0|0|440.997|warmup
 apecs 0.10.1|scale-4000000|n/a|n/a|n/a|n/a
 apecs 0.10.1|scale-16000000|n/a|n/a|n/a|n/a
 apecs 0.10.1|scale-32000000|n/a|n/a|n/a|n/a

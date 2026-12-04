@@ -157,7 +157,7 @@ parse_hs() {
     # cmapV laneAdd ...  0.187 ns/visited  -- the old many-archetypes
     # number, measured on a store-level kernel. WorldBench now uses the
     # game API and labels the operation it ran; match that label.
-    /^  mapC one component / {
+    /^  cmap one component / {
       for (i = 2; i <= NF; i++) if ($i == "ns/visited") many = $(i - 1)
       next
     }

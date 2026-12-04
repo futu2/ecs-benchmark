@@ -74,5 +74,5 @@ main = do
   step
   ck <- runSystem (cfold (\acc (Position (x, _)) -> acc + realToFrac x) (0 :: Double)) w
   ts <- replicateM nRuns (timeIt nEntity step)
-  printf "  mapC one component  %6.3f ns/visited\n" (minimum ts :: Double)
+  printf "  cmap one component  %6.3f ns/visited\n" (minimum ts :: Double)
   printf "  checksum: pos[0] = %.1f\n" ck

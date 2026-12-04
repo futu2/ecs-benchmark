@@ -15,7 +15,7 @@ generator with a table around it.
 One number per implementation, averaged over the eleven base scenarios. The
 shape is not "one library wins": **hecs wins most of the bulk rows**, olmecs
 wins `random-access`, and flecs wins the high-hit-rate `sparse-*` rows outright.
-The gap between olmecs and hecs on bulk work is now **1.2–2.6x**, down from the
+The gap between olmecs and hecs on bulk work is now **1.2–2.9x**, down from the
 3–6x of the pre-optimisation version.
 
 apecs is included as the other mature Haskell ECS. Its column is measured on the
@@ -30,7 +30,7 @@ still appears in the table and in the ratio chart, where the axis can hold it.
 
 ![Per-entity cost vs entity count](results/charts/scale.svg)
 
-olmecs goes from 0.919 ns/entity at 1 K to 1.065 at 64 M — **1.16x over five
+olmecs goes from 0.916 ns/entity at 1 K to 1.047 at 64 M — **1.14x over five
 orders of magnitude**. That is the signature of a fixed per-entity instruction
 cost: typed component reads and writes dominate before memory latency does.
 
@@ -64,7 +64,7 @@ The interesting rows are the ones that disagree with each other:
 The same `pos+vel` query, varying only what fraction of entities carry `Vel`.
 A flat line means no per-query setup cost.
 
-olmecs moves 1.17x from 1% to 100% — essentially flat, because the 1.17x is
+olmecs moves 1.14x from 1% to 100% — essentially flat, because the 1.14x is
 almost entirely the real difference in work. flecs moves **34.5x** and specs
 **26.8x**: at 1% hit rate, nearly all of their time is constructing the query,
 not iterating it.
@@ -73,8 +73,8 @@ not iterating it.
 
 ![Component width](results/charts/shapes.svg)
 
-olmecs' core `mapC` is a scalar loop, so 8 → 16 → 32-byte components cost
-0.916 → 1.734 → 3.324 ns, roughly linear in field count. There is no `addps` in
+olmecs' core `cmap` is a scalar loop, so 8 → 16 → 32-byte components cost
+0.925 → 1.813 → 3.674 ns, roughly linear in field count. There is no `addps` in
 this path; the SIMD lanes live in `Olmecs.SimdLanes`, which is not re-exported
 and not benchmarked here. hecs stays slower than that model would predict at
 `f32x8` (1.275) because its query paths vectorise differently per width.
@@ -83,7 +83,7 @@ and not benchmarked here. hecs stays slower than that model would predict at
 
 Not measured. The core API has no parallel iterator, and the old `parallel-*`
 rows were built on a kernel that has since been removed from the benchmark
-suite. Reporting them next to `mapC` numbers would compare two different
+suite. Reporting them next to `cmap` numbers would compare two different
 layers — the same mistake this repository exists to avoid.
 
 ## What is measured

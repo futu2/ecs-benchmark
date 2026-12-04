@@ -9,7 +9,7 @@
 -- that emits @addps@ directly. That is a real engine in this package, but it is
 -- not what 'Olmecs' (the game API) exposes, so its 0.127–0.687 ns/visited was
 -- being reported next to hecs as if a user could write it. They cannot: the
--- standard world stores components as typed values and `mapC` takes a function
+-- standard world stores components as typed values and `cmap` takes a function
 -- over those values, so the loop is scalar. This file measures that loop.
 --
 -- Same workload as before: 1000 entities, each with a position and a velocity,
@@ -49,7 +49,7 @@ timeIt act = do
 run2 :: String -> DW.World '[P2, V2] -> IO ()
 run2 label w = do
   let step = DW.runSystem
-               (DW.mapC (\(V2 vx vy, P2 px py) -> P2 (px + vx) (py + vy))) w
+               (DW.cmap (\(V2 vx vy, P2 px py) -> P2 (px + vx) (py + vy))) w
   step
   -- read one back before timing, so a broken join cannot look fast
   P2 x _ <- DW.runSystem (DW.getC (DW.Entity 0)) w
@@ -60,7 +60,7 @@ run2 label w = do
 run4 :: String -> DW.World '[P4, V4] -> IO ()
 run4 label w = do
   let step = DW.runSystem
-               (DW.mapC (\(V4 a b c d, P4 x y z w') ->
+               (DW.cmap (\(V4 a b c d, P4 x y z w') ->
                            P4 (x+a) (y+b) (z+c) (w'+d))) w
   step
   ts <- replicateM nRuns (timeIt step)
@@ -69,7 +69,7 @@ run4 label w = do
 run8 :: String -> DW.World '[P8, V8] -> IO ()
 run8 label w = do
   let step = DW.runSystem
-               (DW.mapC (\(V8 a b c d e f g h, P8 x y z w' p q r s) ->
+               (DW.cmap (\(V8 a b c d e f g h, P8 x y z w' p q r s) ->
                            P8 (x+a) (y+b) (z+c) (w'+d) (p+e) (q+f) (r+g) (s+h))) w
   step
   ts <- replicateM nRuns (timeIt step)

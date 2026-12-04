@@ -68,7 +68,7 @@ Several sub-cases, each a different component shape:
 - `shapes-f64x2` — two `f64`, 16 bytes
 
 Purpose: how cost grows with component width. A vectorised formulation can move
-several lanes per instruction; a scalar loop pays per field. olmecs' core `mapC`
+several lanes per instruction; a scalar loop pays per field. olmecs' core `cmap`
 is scalar (its old `SimdLanes` kernel is not the product and is not benchmarked),
 so its rows should grow roughly linearly with width — if they do not, that is a
 layout effect worth explaining. The Rust frameworks include genuinely vectorised
