@@ -540,3 +540,125 @@ pub fn run_three(reps: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------------- multi-query
+
+pub struct Qa(pub f32, pub f32);
+impl Component for Qa { type Storage = VecStorage<Qa>; }
+pub struct Qb(pub f32, pub f32);
+impl Component for Qb { type Storage = VecStorage<Qb>; }
+pub struct Qc(pub f32, pub f32);
+impl Component for Qc { type Storage = VecStorage<Qc>; }
+pub struct Qd(pub f32, pub f32);
+impl Component for Qd { type Storage = VecStorage<Qd>; }
+
+pub struct MQa;
+impl<'a> System<'a> for MQa {
+    type SystemData = (WriteStorage<'a, Qa>, ReadStorage<'a, Qb>);
+    fn run(&mut self, (mut a, b): Self::SystemData) {
+        (&mut a, &b).join().for_each(|(a, b)| {
+            a.0 = b.0 + 1.0;
+            a.1 = b.1 + 0.5;
+        });
+    }
+}
+
+pub struct MQb;
+impl<'a> System<'a> for MQb {
+    type SystemData = (WriteStorage<'a, Qb>, ReadStorage<'a, Qc>);
+    fn run(&mut self, (mut b, c): Self::SystemData) {
+        (&mut b, &c).join().for_each(|(b, c)| {
+            b.0 = c.0 + 1.0;
+            b.1 = c.1 + 0.5;
+        });
+    }
+}
+
+pub struct MQc;
+impl<'a> System<'a> for MQc {
+    type SystemData = (WriteStorage<'a, Qc>, ReadStorage<'a, Qd>);
+    fn run(&mut self, (mut c, d): Self::SystemData) {
+        (&mut c, &d).join().for_each(|(c, d)| {
+            c.0 = d.0 + 1.0;
+            c.1 = d.1 + 0.5;
+        });
+    }
+}
+
+pub struct MQd;
+impl<'a> System<'a> for MQd {
+    type SystemData = (WriteStorage<'a, Qd>, ReadStorage<'a, Qa>);
+    fn run(&mut self, (mut d, a): Self::SystemData) {
+        (&mut d, &a).join().for_each(|(d, a)| {
+            d.0 = a.0 + 1.0;
+            d.1 = a.1 + 0.5;
+        });
+    }
+}
+
+fn build_multi(n: usize) -> World {
+    let mut w = World::new();
+    w.register::<Qa>();
+    w.register::<Qb>();
+    w.register::<Qc>();
+    w.register::<Qd>();
+    let ents: Vec<Entity> = w.entities().create_iter().take(n).collect();
+    let mut a = w.write_storage::<Qa>();
+    let mut b = w.write_storage::<Qb>();
+    let mut c = w.write_storage::<Qc>();
+    let mut d = w.write_storage::<Qd>();
+    for e in ents.iter() {
+        a.insert(*e, Qa(0.0, 0.0)).unwrap();
+        b.insert(*e, Qb(1.0, 0.5)).unwrap();
+        c.insert(*e, Qc(2.0, 0.25)).unwrap();
+        d.insert(*e, Qd(3.0, 0.125)).unwrap();
+    }
+    drop(a);
+    drop(b);
+    drop(c);
+    drop(d);
+    w
+}
+
+#[inline(never)]
+pub fn multi(mut w: World, reps: usize) -> (f64, f64) {
+    let mut d = DispatcherBuilder::new()
+        .with(MQa, "qa", &[])
+        .with(MQb, "qb", &[])
+        .with(MQc, "qc", &[])
+        .with(MQd, "qd", &[])
+        .build();
+    d.setup(&mut w);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                d.dispatch(&w);
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    {
+        let a = w.read_storage::<Qa>();
+        let b = w.read_storage::<Qb>();
+        let c = w.read_storage::<Qc>();
+        let d = w.read_storage::<Qd>();
+        for (a, b, c, d) in (&a, &b, &c, &d).join() {
+            ck += (a.0 + b.0 + c.0 + d.0) as f64;
+        }
+    }
+    (update_ns, ck)
+}
+
+pub fn run_multi(reps: usize) -> Report {
+    let (build_ns, w) = time_ns(|| build_multi(WORLD));
+    let (update_ns, checksum) = multi(w, reps);
+    Report {
+        framework: "specs 0.20",
+        scenario: "multi-query",
+        build_ns,
+        update_ns,
+        visited: (4 * WORLD) as f64,
+        checksum,
+    }
+}

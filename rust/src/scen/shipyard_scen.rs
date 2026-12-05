@@ -464,3 +464,83 @@ pub fn run_three(reps: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------------- multi-query
+
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct Qa(pub f32, pub f32);
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct Qb(pub f32, pub f32);
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct Qc(pub f32, pub f32);
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct Qd(pub f32, pub f32);
+
+fn build_multi(n: usize) -> shipyard::World {
+    use shipyard::*;
+    let mut world = World::new();
+    for _ in 0..n {
+        world.add_entity((Qa(0.0, 0.0), Qb(1.0, 0.5), Qc(2.0, 0.25), Qd(3.0, 0.125)));
+    }
+    world
+}
+
+#[inline(never)]
+pub fn multi(w: shipyard::World, reps: usize) -> (f64, f64) {
+    use shipyard::*;
+    let pass = || {
+        w.run(|mut a: ViewMut<Qa>, b: View<Qb>| {
+            (&mut a, &b).iter().for_each(|(a, b)| {
+                a.0 = b.0 + 1.0;
+                a.1 = b.1 + 0.5;
+            });
+        });
+        w.run(|mut b: ViewMut<Qb>, c: View<Qc>| {
+            (&mut b, &c).iter().for_each(|(b, c)| {
+                b.0 = c.0 + 1.0;
+                b.1 = c.1 + 0.5;
+            });
+        });
+        w.run(|mut c: ViewMut<Qc>, d: View<Qd>| {
+            (&mut c, &d).iter().for_each(|(c, d)| {
+                c.0 = d.0 + 1.0;
+                c.1 = d.1 + 0.5;
+            });
+        });
+        w.run(|mut d: ViewMut<Qd>, a: View<Qa>| {
+            (&mut d, &a).iter().for_each(|(d, a)| {
+                d.0 = a.0 + 1.0;
+                d.1 = a.1 + 0.5;
+            });
+        });
+    };
+    pass();
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                pass();
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    w.run(|a: View<Qa>, b: View<Qb>, c: View<Qc>, d: View<Qd>| {
+        (&a, &b, &c, &d)
+            .iter()
+            .for_each(|(a, b, c, d)| ck += (a.0 + b.0 + c.0 + d.0) as f64);
+    });
+    (update_ns, ck)
+}
+
+pub fn run_multi(reps: usize) -> Report {
+    let (build_ns, w) = time_ns(|| build_multi(WORLD));
+    let (update_ns, checksum) = multi(w, reps);
+    Report {
+        framework: "shipyard 0.11",
+        scenario: "multi-query",
+        build_ns,
+        update_ns,
+        visited: (4 * WORLD) as f64,
+        checksum,
+    }
+}

@@ -230,7 +230,7 @@ function chartRatios(grid, W = 880, H = 620) {
   const scenarios = [
     "sparse-1", "sparse-10", "sparse-50", "sparse-90", "sparse-100",
     "shapes-f32x2", "shapes-f32x4", "shapes-f32x8",
-    "three-components", "random-access", "lifecycle", "many-archetypes",
+    "three-components", "multi-query", "random-access", "lifecycle", "many-archetypes",
   ];
   const others = ORDER.filter((f) => f !== "olmecs");
 
@@ -408,7 +408,7 @@ function chartOverview(grid, W = 700, H = 380) {
   const scenarios = [
     "sparse-1", "sparse-10", "sparse-50", "sparse-90", "sparse-100",
     "shapes-f32x2", "shapes-f32x4", "shapes-f32x8",
-    "three-components", "random-access", "lifecycle", "many-archetypes",
+    "three-components", "multi-query", "random-access", "lifecycle", "many-archetypes",
   ];
   const rows = COMPETITORS.map((fw) => {
     const vs = scenarios.map((s) => grid[fw] && grid[fw][s]).filter((v) => v);
@@ -424,7 +424,7 @@ function chartOverview(grid, W = 700, H = 380) {
   const max = Math.max(...rows.map((r) => r.gm)) * 1.05;
 
   let b = "";
-  b += text(20, 26, "Geometric mean across the 12 base scenarios", { size: 15, weight: "600" });
+  b += text(20, 26, "Geometric mean across the 13 base scenarios", { size: 15, weight: "600" });
   b += text(20, 44, "ns per visited entity \u00b7 lower is better \u00b7 a single summary, not a verdict", {
     size: 11, fill: "#888",
   });

@@ -472,3 +472,71 @@ pub fn run_three(reps: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------------- multi-query
+
+#[derive(Clone, Copy)]
+pub struct Qa(pub f32, pub f32);
+#[derive(Clone, Copy)]
+pub struct Qb(pub f32, pub f32);
+#[derive(Clone, Copy)]
+pub struct Qc(pub f32, pub f32);
+#[derive(Clone, Copy)]
+pub struct Qd(pub f32, pub f32);
+
+fn build_multi(n: usize) -> hecs::World {
+    let mut w = hecs::World::new();
+    for _ in 0..n {
+        w.spawn((Qa(0.0, 0.0), Qb(1.0, 0.5), Qc(2.0, 0.25), Qd(3.0, 0.125)));
+    }
+    w
+}
+
+#[inline(never)]
+pub fn multi(mut w: hecs::World, reps: usize) -> (f64, f64) {
+    let pass = |w: &mut hecs::World| {
+        for (a, b) in &mut w.query::<(&mut Qa, &Qb)>() {
+            a.0 = b.0 + 1.0;
+            a.1 = b.1 + 0.5;
+        }
+        for (b, c) in &mut w.query::<(&mut Qb, &Qc)>() {
+            b.0 = c.0 + 1.0;
+            b.1 = c.1 + 0.5;
+        }
+        for (c, d) in &mut w.query::<(&mut Qc, &Qd)>() {
+            c.0 = d.0 + 1.0;
+            c.1 = d.1 + 0.5;
+        }
+        for (d, a) in &mut w.query::<(&mut Qd, &Qa)>() {
+            d.0 = a.0 + 1.0;
+            d.1 = a.1 + 0.5;
+        }
+    };
+    pass(&mut w);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                pass(&mut w);
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    for (a, b, c, d) in w.query::<(&Qa, &Qb, &Qc, &Qd)>().iter() {
+        ck += (a.0 + b.0 + c.0 + d.0) as f64;
+    }
+    (update_ns, ck)
+}
+
+pub fn run_multi(reps: usize) -> Report {
+    let (build_ns, w) = time_ns(|| build_multi(WORLD));
+    let (update_ns, checksum) = multi(w, reps);
+    Report {
+        framework: "hecs 0.11",
+        scenario: "multi-query",
+        build_ns,
+        update_ns,
+        visited: (4 * WORLD) as f64,
+        checksum,
+    }
+}

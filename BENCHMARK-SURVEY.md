@@ -210,21 +210,35 @@ The rules in `SCENARIOS.md` still apply. In particular:
 
 1. same entities, same component values, same number visited;
 2. each framework's own query / spawn / add API, no reaching into private
+   storage;
+3. build once and time only the operation under test, except where the build is
+   the operation (`lifecycle`, `structural`, `bulk-spawn`);
+4. a checksum is read through the public API after timing;
+5. one scenario per process, pinned core, best of N, load recorded;
+6. any `n/a` gets a one-line reason in `SCENARIOS.md`.
+
 ## Current change
 
-`three-components` is now implemented in every driver: Rust baseline + hecs,
-bevy, shipyard, specs, legion, flecs, plus olmecs and apecs. First rows
-(ns/visited, one core, best of 5):
+`three-components` and `multi-query` are now implemented in every driver: Rust
+baseline + hecs, bevy, shipyard, specs, legion, flecs, plus olmecs and apecs.
+First rows (ns/visited, one core, best of 5):
 
-| baseline | hecs | legion | **olmecs** | bevy | flecs | shipyard | apecs | specs |
-|---|---|---|---|---|---|---|---|---|
-| 0.163 | **0.764** | 1.027 | 1.276 | 1.332 | 1.544 | 2.602 | 8.295 | 12.785 |
+| scenario | baseline | hecs | legion | **olmecs** | bevy | flecs | shipyard | apecs | specs |
+|---|---|---|---|---|---|---|---|---|---|
+| `three-components` | 0.163 | **0.764** | 1.027 | 1.285 | 1.332 | 1.544 | 2.602 | 8.269 | 12.785 |
+| `multi-query` | 0.187 | 0.541 | 0.969 | 0.730 | 1.002 | **0.281** | 1.158 | 6.169 | 2.567 |
 
-The row does what it was added for: it separates the generic group path from
-the fused two-component loop. olmecs is 1.7x behind hecs here against 1.6x on
-`sparse-1` and 2.1x on `sparse-10`; the group layer was 7.9 ns before the
+`three-components` separates the generic group path from the fused
+two-component loop: olmecs is 1.7x behind hecs here against 1.6x on `sparse-1`
+and 2.1x on `sparse-10`. The group layer was 7.9 ns before the
 prepared-reader/alignment-cache change in the library, so the scenario would
 have reported that regression if it had existed at the time.
 
+`multi-query` puts query setup on the table. olmecs lands third behind flecs
+(0.281) and hecs (0.541) at 0.730, ahead of legion, bevy and shipyard; apecs
+pays 6.169 because every `cmap` is a full cache walk over four 16384-entry
+stores.
+
 The other scenarios above are listed in priority order so the next round can
 pick them up without re-doing this survey.
+

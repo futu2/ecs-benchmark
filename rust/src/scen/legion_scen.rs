@@ -491,3 +491,76 @@ pub fn run_three(reps: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------------- multi-query
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Qa(pub f32, pub f32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Qb(pub f32, pub f32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Qc(pub f32, pub f32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Qd(pub f32, pub f32);
+
+fn build_multi(n: usize) -> World {
+    let mut w = World::default();
+    let ents: Vec<(Qa, Qb, Qc, Qd)> = (0..n)
+        .map(|_| (Qa(0.0, 0.0), Qb(1.0, 0.5), Qc(2.0, 0.25), Qd(3.0, 0.125)))
+        .collect();
+    w.extend(ents);
+    w
+}
+
+#[inline(never)]
+pub fn multi(mut w: World, reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            let mut q1 = <(&mut Qa, &Qb)>::query();
+            for (a, b) in q1.iter_mut(&mut w) {
+                a.0 = b.0 + 1.0;
+                a.1 = b.1 + 0.5;
+            }
+            let mut q2 = <(&mut Qb, &Qc)>::query();
+            for (b, c) in q2.iter_mut(&mut w) {
+                b.0 = c.0 + 1.0;
+                b.1 = c.1 + 0.5;
+            }
+            let mut q3 = <(&mut Qc, &Qd)>::query();
+            for (c, d) in q3.iter_mut(&mut w) {
+                c.0 = d.0 + 1.0;
+                c.1 = d.1 + 0.5;
+            }
+            let mut q4 = <(&mut Qd, &Qa)>::query();
+            for (d, a) in q4.iter_mut(&mut w) {
+                d.0 = a.0 + 1.0;
+                d.1 = a.1 + 0.5;
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    let mut ck = 0.0;
+    let mut q = <(&Qa, &Qb, &Qc, &Qd)>::query();
+    for (a, b, c, d) in q.iter(&w) {
+        ck += (a.0 + b.0 + c.0 + d.0) as f64;
+    }
+    (best, ck)
+}
+
+pub fn run_multi(reps: usize) -> Report {
+    let (build_ns, w) = time_ns(|| build_multi(WORLD));
+    let (update_ns, checksum) = multi(w, reps);
+    Report {
+        framework: "legion 0.4",
+        scenario: "multi-query",
+        build_ns,
+        update_ns,
+        visited: (4 * WORLD) as f64,
+        checksum,
+    }
+}

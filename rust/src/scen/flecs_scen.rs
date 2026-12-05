@@ -651,3 +651,116 @@ pub fn run_three(reps: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------------- multi-query
+
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct Qa { pub x: f32, pub y: f32 }
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct Qb { pub x: f32, pub y: f32 }
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct Qc { pub x: f32, pub y: f32 }
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct Qd { pub x: f32, pub y: f32 }
+
+fn build_multi(n: usize) -> World {
+    let mut w = World::new();
+    w.component::<Qa>();
+    w.component::<Qb>();
+    w.component::<Qc>();
+    w.component::<Qd>();
+    for _ in 0..n {
+        w.entity()
+            .add::<Qa>().set(Qa { x: 0.0, y: 0.0 })
+            .add::<Qb>().set(Qb { x: 1.0, y: 0.5 })
+            .add::<Qc>().set(Qc { x: 2.0, y: 0.25 })
+            .add::<Qd>().set(Qd { x: 3.0, y: 0.125 });
+    }
+    w
+}
+
+#[inline(never)]
+pub fn multi(mut w: World, reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            let f = w.filter_builder().with_components::<(Qa, Qb)>().build();
+            f.iter(|it| {
+                let mut as_ = it.field::<Qa>(1);
+                let bs = it.field::<Qb>(2);
+                for i in 0..it.count() {
+                    let a = as_.get_mut(i);
+                    let b = bs.get(i);
+                    a.x = b.x + 1.0;
+                    a.y = b.y + 0.5;
+                }
+            });
+            let f = w.filter_builder().with_components::<(Qb, Qc)>().build();
+            f.iter(|it| {
+                let mut bs = it.field::<Qb>(1);
+                let cs = it.field::<Qc>(2);
+                for i in 0..it.count() {
+                    let b = bs.get_mut(i);
+                    let c = cs.get(i);
+                    b.x = c.x + 1.0;
+                    b.y = c.y + 0.5;
+                }
+            });
+            let f = w.filter_builder().with_components::<(Qc, Qd)>().build();
+            f.iter(|it| {
+                let mut cs = it.field::<Qc>(1);
+                let ds = it.field::<Qd>(2);
+                for i in 0..it.count() {
+                    let c = cs.get_mut(i);
+                    let d = ds.get(i);
+                    c.x = d.x + 1.0;
+                    c.y = d.y + 0.5;
+                }
+            });
+            let f = w.filter_builder().with_components::<(Qd, Qa)>().build();
+            f.iter(|it| {
+                let mut ds = it.field::<Qd>(1);
+                let as_ = it.field::<Qa>(2);
+                for i in 0..it.count() {
+                    let d = ds.get_mut(i);
+                    let a = as_.get(i);
+                    d.x = a.x + 1.0;
+                    d.y = a.y + 0.5;
+                }
+            });
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    let mut ck = 0.0;
+    let f = w
+        .filter_builder()
+        .with_components::<(Qa, Qb, Qc, Qd)>()
+        .build();
+    f.iter(|it| {
+        let as_ = it.field::<Qa>(1);
+        let bs = it.field::<Qb>(2);
+        let cs = it.field::<Qc>(3);
+        let ds = it.field::<Qd>(4);
+        for i in 0..it.count() {
+            ck += (as_.get(i).x + bs.get(i).x + cs.get(i).x + ds.get(i).x) as f64;
+        }
+    });
+    (best, ck)
+}
+
+pub fn run_multi(reps: usize) -> Report {
+    let (build_ns, w) = time_ns(|| build_multi(WORLD));
+    let (update_ns, checksum) = multi(w, reps);
+    Report {
+        framework: "flecs 0.1",
+        scenario: "multi-query",
+        build_ns,
+        update_ns,
+        visited: (4 * WORLD) as f64,
+        checksum,
+    }
+}

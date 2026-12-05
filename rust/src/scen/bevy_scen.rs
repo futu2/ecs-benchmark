@@ -469,3 +469,84 @@ pub fn run_three(reps: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------------- multi-query
+
+#[derive(Component)]
+pub struct Qa(pub f32, pub f32);
+#[derive(Component)]
+pub struct Qb(pub f32, pub f32);
+#[derive(Component)]
+pub struct Qc(pub f32, pub f32);
+#[derive(Component)]
+pub struct Qd(pub f32, pub f32);
+
+fn build_multi(n: usize) -> World {
+    let mut w = World::new();
+    for _ in 0..n {
+        w.spawn((Qa(0.0, 0.0), Qb(1.0, 0.5), Qc(2.0, 0.25), Qd(3.0, 0.125)));
+    }
+    w
+}
+
+#[inline(never)]
+pub fn multi(mut w: World, reps: usize) -> (f64, f64) {
+    let pass = |w: &mut World| {
+        {
+            let mut q = w.query::<(&mut Qa, &Qb)>();
+            for (mut a, b) in q.iter_mut(w) {
+                a.0 = b.0 + 1.0;
+                a.1 = b.1 + 0.5;
+            }
+        }
+        {
+            let mut q = w.query::<(&mut Qb, &Qc)>();
+            for (mut b, c) in q.iter_mut(w) {
+                b.0 = c.0 + 1.0;
+                b.1 = c.1 + 0.5;
+            }
+        }
+        {
+            let mut q = w.query::<(&mut Qc, &Qd)>();
+            for (mut c, d) in q.iter_mut(w) {
+                c.0 = d.0 + 1.0;
+                c.1 = d.1 + 0.5;
+            }
+        }
+        {
+            let mut q = w.query::<(&mut Qd, &Qa)>();
+            for (mut d, a) in q.iter_mut(w) {
+                d.0 = a.0 + 1.0;
+                d.1 = a.1 + 0.5;
+            }
+        }
+    };
+    pass(&mut w);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                pass(&mut w);
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    let mut q = w.query::<(&Qa, &Qb, &Qc, &Qd)>();
+    for (a, b, c, d) in q.iter(&w) {
+        ck += (a.0 + b.0 + c.0 + d.0) as f64;
+    }
+    (update_ns, ck)
+}
+
+pub fn run_multi(reps: usize) -> Report {
+    let (build_ns, w) = time_ns(|| build_multi(WORLD));
+    let (update_ns, checksum) = multi(w, reps);
+    Report {
+        framework: "bevy_ecs 0.20",
+        scenario: "multi-query",
+        build_ns,
+        update_ns,
+        visited: (4 * WORLD) as f64,
+        checksum,
+    }
+}

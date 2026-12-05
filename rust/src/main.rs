@@ -32,7 +32,7 @@ fn main() {
             eprintln!("usage: ecs-benchmark <framework> <scenario>");
             eprintln!();
             eprintln!("frameworks: baseline hecs bevy shipyard specs");
-            eprintln!("scenarios:  sparse-<pct>  shapes-f32x<N>  three-components  random-access");
+            eprintln!("scenarios:  sparse-<pct>  shapes-f32x<N>  three-components  multi-query  random-access");
             eprintln!("            lifecycle  many-archetypes  scale-<n>");
             std::process::exit(2);
         }

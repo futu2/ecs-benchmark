@@ -26,6 +26,19 @@ pub fn run(framework: &str, scenario: &str) {
 }
 
 fn dispatch(fw: &str, sc: &str, reps: usize) -> Option<Report> {
+    if sc == "multi-query" {
+        return match fw {
+            "hecs" => Some(hecs_scen::run_multi(reps)),
+            "bevy" => Some(bevy_scen::run_multi(reps)),
+            "shipyard" => Some(shipyard_scen::run_multi(reps)),
+            "specs" => Some(specs_scen::run_multi(reps)),
+            "legion" => Some(legion_scen::run_multi(reps)),
+            "flecs" => Some(flecs_scen::run_multi(reps)),
+            "baseline" => Some(baseline_scen::run_multi(reps)),
+            _ => None,
+        };
+    }
+
     // `three-components` is one workload per framework, but it does not fit the
     // per-framework `if let` chains below, so it is dispatched once here.
     if sc == "three-components" {

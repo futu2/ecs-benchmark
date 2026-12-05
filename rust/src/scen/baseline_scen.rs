@@ -328,3 +328,61 @@ pub fn run_three(reps: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------------- multi-query
+
+#[inline(never)]
+pub fn multi_loop(
+    mut a: Vec<[f32; 2]>,
+    mut b: Vec<[f32; 2]>,
+    mut c: Vec<[f32; 2]>,
+    mut d: Vec<[f32; 2]>,
+    n: usize,
+    reps: usize,
+) -> (f64, f64) {
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for i in 0..n {
+                    a[i][0] = b[i][0] + 1.0;
+                    a[i][1] = b[i][1] + 0.5;
+                }
+                for i in 0..n {
+                    b[i][0] = c[i][0] + 1.0;
+                    b[i][1] = c[i][1] + 0.5;
+                }
+                for i in 0..n {
+                    c[i][0] = d[i][0] + 1.0;
+                    c[i][1] = d[i][1] + 0.5;
+                }
+                for i in 0..n {
+                    d[i][0] = a[i][0] + 1.0;
+                    d[i][1] = a[i][1] + 0.5;
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let ck = a[..n.min(100)].iter().map(|x| x[0] as f64).sum();
+    (update_ns, ck)
+}
+
+pub fn run_multi(reps: usize) -> Report {
+    let (build_ns, (a, b, c, d)) = time_ns(|| {
+        (
+            vec![[0.0f32; 2]; WORLD],
+            vec![[1.0f32, 0.5]; WORLD],
+            vec![[2.0f32, 0.25]; WORLD],
+            vec![[3.0f32, 0.125]; WORLD],
+        )
+    });
+    let (update_ns, checksum) = multi_loop(a, b, c, d, WORLD, reps);
+    Report {
+        framework: "rust baseline",
+        scenario: "multi-query",
+        build_ns,
+        update_ns,
+        visited: (4 * WORLD) as f64,
+        checksum,
+    }
+}

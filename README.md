@@ -10,12 +10,13 @@ generator with a table around it.
 
 ## The short version
 
-![Geometric mean across the 12 base scenarios](results/charts/overview.svg)
+![Geometric mean across the 13 base scenarios](results/charts/overview.svg)
 
-One number per implementation, averaged over the twelve base scenarios. The
+One number per implementation, averaged over the thirteen base scenarios. The
 shape is not "one library wins": **hecs wins most of the bulk rows**, olmecs
-wins `random-access`, and flecs wins the high-hit-rate `sparse-*` rows outright.
-The gap between olmecs and hecs on bulk work is now **1.2–2.7x**, down from the
+takes `lifecycle` by a hair, apecs takes `random-access`, and flecs wins the
+high-hit-rate `sparse-*` rows outright.
+The gap between olmecs and hecs on bulk work is now **1.4–2.6x**, down from the
 3–6x of the pre-optimisation version.
 
 apecs is included as the other mature Haskell ECS. Its column is **tuned**, not
@@ -25,13 +26,13 @@ the tuned cache column are different engines, so only the tuned one is kept —
 read `results/RESULTS.md` §0.6 before using those numbers.
 
 apecs now appears in all the charts: its tuned bulk rows are 7–10 ns and its
-`random-access` row is 1.958, so it no longer needs a separate axis.
+`random-access` row is 1.912, so it no longer needs a separate axis.
 
 ## Scaling: olmecs is flat; the 4 M step belongs to baseline and hecs
 
 ![Per-entity cost vs entity count](results/charts/scale.svg)
 
-olmecs goes from 0.925 ns/entity at 1 K to 1.027 at 64 M — **1.11x over five
+olmecs goes from 0.928 ns/entity at 1 K to 1.055 at 64 M — **1.14x over five
 orders of magnitude**. That is the signature of a fixed per-entity instruction
 cost: typed component reads and writes dominate before memory latency does.
 
@@ -75,7 +76,7 @@ not iterating it.
 ![Component width](results/charts/shapes.svg)
 
 olmecs' core `cmap` is a scalar loop, so 8 → 16 → 32-byte components cost
-0.915 → 1.736 → 3.315 ns, roughly linear in field count. There is no `addps` in
+0.929 → 1.735 → 3.320 ns, roughly linear in field count. There is no `addps` in
 this path; the SIMD lanes live in `Olmecs.SimdLanes`, which is not re-exported
 and not benchmarked here. hecs stays slower than that model would predict at
 `f32x8` (1.275) because its query paths vectorise differently per width.

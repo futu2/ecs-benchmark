@@ -117,6 +117,26 @@ rows cannot see. It is also the shape most game systems actually write.
 
 Every framework can express this, so there are no `n/a` cells on this row.
 
+### 8. `multi-query` — many systems per frame
+
+10000 entities, each with four two-float components `Qa`, `Qb`, `Qc`, `Qd`.
+Four queries run per frame, in this order:
+
+```
+Qa = Qb + 1
+Qb = Qc + 1
+Qc = Qd + 1
+Qd = Qa + 1
+```
+
+Each query visits all 10000 entities; the row divides by 4 × 10000. The values
+grow by 1 per pass, so the arithmetic stays finite over the measurement.
+
+Purpose: games run many systems, and per-query setup (archetype matching, mask
+construction, borrow checking) is invisible when only one query exists. This is
+the cheapest way to separate "cached query" from "query constructed every
+frame" in a user-facing API. Every framework can express it.
+
 ## What is deliberately *not* measured
 
 - **Multi-threading in this table.** Every row is pinned to one core. olmecs
