@@ -1,12 +1,22 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE DerivingStrategies #-}
 {-# LANGUAGE FlexibleInstances #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE StandaloneDeriving #-}
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TypeFamilies #-}
 
--- | The @random-access@ scenario for apecs 0.10.1, on the default 'Map'
--- store. See @SparseBench.hs@ for why the uncached store is the one measured.
+-- | The @random-access@ scenario for apecs 0.10.1, tuned.
+--
+-- See @SparseBench.hs@ for the rationale. This row is a single-entity @get@,
+-- so the store choice matters even more than it does for bulk iteration: the
+-- default 'Map' does one @IntMap@ lookup per read, while 'UCache' does one tag
+-- read plus one vector index. The cache capacity is 131072 for 100000
+-- entities (the next power of two), so the cache never spills to the backing
+-- map during the measured loop.
 --
 -- The shuffled order and the entity-id table are identical to the olmecs and
 -- Rust drivers, so all three read the same ids in the same order.
@@ -16,11 +26,19 @@ import Apecs
 import Control.Monad (forM_, replicateM, replicateM_)
 import qualified Data.Time.Clock as Clock
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import qualified Data.Vector.Generic as G
+import qualified Data.Vector.Generic.Mutable as GM
+import qualified Data.Vector.Unboxed as U
 import qualified Data.Vector.Unboxed.Mutable as UM
 import Text.Printf (printf)
 
 newtype Scalar = Scalar Float deriving (Show)
-instance Component Scalar where type Storage Scalar = Map Scalar
+newtype instance U.Vector Scalar = V_Scalar (U.Vector Float)
+newtype instance U.MVector s Scalar = MV_Scalar (U.MVector s Float)
+deriving newtype instance GM.MVector U.MVector Scalar
+deriving newtype instance G.Vector U.Vector Scalar
+instance U.Unbox Scalar
+instance Component Scalar where type Storage Scalar = UCache 131072 (Map Scalar)
 
 makeWorld "World" [''Scalar]
 

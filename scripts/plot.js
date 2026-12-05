@@ -32,7 +32,7 @@ const ORDER = [
   "rust baseline",
 ];
 
-const COMPETITORS = ORDER.filter((fw) => fw !== "apecs 0.10.1");
+const COMPETITORS = ORDER;
 
 const SHORT = {
   "olmecs": "olmecs",
@@ -46,8 +46,7 @@ const SHORT = {
   "rust baseline": "baseline",
 };
 
-// olmecs is the subject of the study, so it gets the only saturated colour;
-// the baseline is not an ECS and is drawn in grey rather than competing.
+// Every implementation is drawn; the baseline is grey because it is not an ECS.
 const COLOR = {
   "olmecs": "#1f77b4",
   "hecs 0.11": "#e6550d",
@@ -170,7 +169,7 @@ function chartScale(grid, W = 900, H = 540) {
     if (v) all.push(v);
   }
   const lo = 0.08;
-  const hi = 8;
+  const hi = 12;
 
   const m = { l: 62, r: 30, t: 96, b: 62 };
   const pw = W - m.l - m.r;
@@ -242,7 +241,7 @@ function chartRatios(grid, W = 880, H = 620) {
   const ph = scenarios.length * (others.length * rowH + groupGap);
   const height = m.t + ph + m.b;
 
-  const lo = 0.2;
+  const lo = 0.1;
   const hi = 400;
   const x = (v) => logPos(v, lo, hi, m.l, pw);
 
@@ -252,7 +251,7 @@ function chartRatios(grid, W = 880, H = 620) {
     size: 11, fill: "#888",
   });
 
-  for (const t of [0.2, 0.5, 1, 2, 5, 10, 50, 100, 400]) {
+  for (const t of [0.1, 0.2, 0.5, 1, 2, 5, 10, 50, 100, 400]) {
     b += line(x(t), m.t - 6, x(t), m.t + ph + 6, t === 1 ? "#999" : "#f0f0f0", t === 1 ? 1.6 : 1, t === 1 ? null : "2 3");
     b += text(x(t), m.t + ph + 22, t === 1 ? "1.0" : String(t), { size: 10, fill: "#777", anchor: "middle" });
   }

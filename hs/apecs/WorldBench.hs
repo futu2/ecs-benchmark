@@ -1,37 +1,63 @@
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE DerivingStrategies #-}
 {-# LANGUAGE FlexibleInstances #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE StandaloneDeriving #-}
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TypeFamilies #-}
 
--- | The @many-archetypes@ scenario for apecs 0.10.1, on the default 'Map'
--- store. See @SparseBench.hs@ for why the uncached store is the one measured.
+-- | The @many-archetypes@ scenario for apecs 0.10.1, tuned.
 --
--- apecs has no archetypes: every component store is independent, so 8000
--- entities over eight component sets is eight independent @Map@ inserts. The
--- query mutates @Position@, which every entity has, so this row is apecs'
--- single-component sweep — the same logical workload hecs runs over eight
--- archetypes.
+-- See @SparseBench.hs@ for the rationale. apecs has no archetypes: every
+-- component store is independent, so 8000 entities over eight component sets
+-- is eight independent store populations. All four components fit in an
+-- 8192-slot 'UCache' (the next power of two above 8000), and the query mutates
+-- @Position@, which every entity has. That makes this row apecs' single-
+-- component sweep — the same logical workload hecs runs over eight archetypes.
 module Main (main) where
 
 import Apecs
 import Control.Monad (forM_, replicateM, replicateM_)
 import qualified Data.Time.Clock as Clock
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import qualified Data.Vector.Generic as G
+import qualified Data.Vector.Generic.Mutable as GM
+import qualified Data.Vector.Unboxed as U
 import Text.Printf (printf)
 
 newtype Position = Position (Float, Float) deriving (Show)
-instance Component Position where type Storage Position = Map Position
+newtype instance U.Vector Position = V_Position (U.Vector (Float, Float))
+newtype instance U.MVector s Position = MV_Position (U.MVector s (Float, Float))
+deriving newtype instance GM.MVector U.MVector Position
+deriving newtype instance G.Vector U.Vector Position
+instance U.Unbox Position
+instance Component Position where type Storage Position = UCache 8192 (Map Position)
 
 newtype Velocity = Velocity (Float, Float) deriving (Show)
-instance Component Velocity where type Storage Velocity = Map Velocity
+newtype instance U.Vector Velocity = V_Velocity (U.Vector (Float, Float))
+newtype instance U.MVector s Velocity = MV_Velocity (U.MVector s (Float, Float))
+deriving newtype instance GM.MVector U.MVector Velocity
+deriving newtype instance G.Vector U.Vector Velocity
+instance U.Unbox Velocity
+instance Component Velocity where type Storage Velocity = UCache 8192 (Map Velocity)
 
 newtype Tag = Tag Int deriving (Show)
-instance Component Tag where type Storage Tag = Map Tag
+newtype instance U.Vector Tag = V_Tag (U.Vector Int)
+newtype instance U.MVector s Tag = MV_Tag (U.MVector s Int)
+deriving newtype instance GM.MVector U.MVector Tag
+deriving newtype instance G.Vector U.Vector Tag
+instance U.Unbox Tag
+instance Component Tag where type Storage Tag = UCache 8192 (Map Tag)
 
 newtype Exact = Exact Bool deriving (Show)
-instance Component Exact where type Storage Exact = Map Exact
+newtype instance U.Vector Exact = V_Exact (U.Vector Bool)
+newtype instance U.MVector s Exact = MV_Exact (U.MVector s Bool)
+deriving newtype instance GM.MVector U.MVector Exact
+deriving newtype instance G.Vector U.Vector Exact
+instance U.Unbox Exact
+instance Component Exact where type Storage Exact = UCache 8192 (Map Exact)
 
 makeWorld "World" [''Position, ''Velocity, ''Tag, ''Exact]
 

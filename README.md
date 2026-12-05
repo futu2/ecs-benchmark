@@ -18,13 +18,14 @@ wins `random-access`, and flecs wins the high-hit-rate `sparse-*` rows outright.
 The gap between olmecs and hecs on bulk work is now **1.2–2.7x**, down from the
 3–6x of the pre-optimisation version.
 
-apecs is included as the other mature Haskell ECS. Its column is measured on the
-default `Map` store, not its cache stores, so it is a floor rather than a
-tuned result — read `results/RESULTS.md` §0.6 before using those numbers.
+apecs is included as the other mature Haskell ECS. Its column is **tuned**, not
+raw: it uses apecs' own `UCache`/`SCache` stores, with the cache capacity sized
+to each scenario's component count. The default `Map` column (125–455 ns) and
+the tuned cache column are different engines, so only the tuned one is kept —
+read `results/RESULTS.md` §0.6 before using those numbers.
 
-**apecs is left out of the four absolute-scale charts** (overview, scale, hit
-rate, shapes) because 100–330 ns on a 0.1–30 ns axis hides every other line. It
-still appears in the table and in the ratio chart, where the axis can hold it.
+apecs now appears in all the charts: its tuned bulk rows are 7–10 ns and its
+`random-access` row is 1.958, so it no longer needs a separate axis.
 
 ## Scaling: olmecs is flat; the 4 M step belongs to baseline and hecs
 
@@ -140,8 +141,10 @@ because `n/a` is otherwise uninformative:
   dump core. Root cause not yet diagnosed.
 
 The `apecs` column additionally has `n/a` on `scale-4000000` through
-`scale-64000000`: its `Map` store is an `IntMap`, and those sizes would measure
-swap rather than the library. `scale-*` needs a note on how it is run:
+`scale-64000000`: a cache capacity is a type-level constant, and a 4 M–64 M
+cache would allocate hundreds of megabytes to gigabytes of tag and value arrays, so those points are
+outside the configuration this suite is willing to measure. `scale-*` needs a
+note on how it is run:
 
 **`scale-*`** adjusts its repeat count with the entity count so every size does
 about the same total work. Without that, the small sizes finish before the timer
@@ -185,6 +188,18 @@ Each measurement is a separate process. That is not incidental: a binary
 carrying several scenarios measures about **1.8x slower** than the same scenario
 alone, so one process per scenario is part of the protocol.
 
+Two supplementary olmecs drivers are built but deliberately not merged into the
+table, because they measure a different protocol:
+
+```bash
+./hs/build/CoreBench                  # core-API pos_vel, ns/update + ns/visited
+./hs/build/ParallelBench 1000000 30 -- +RTS -N12 -RTS
+```
+
+`CoreBench` is the single-scenario workload the olmecs checkout used to carry;
+`ParallelBench` compares `cmapPar` against serial `cmap` across worker counts.
+They live in `hs/bench/` with the scenario drivers.
+
 ## Measurement protocol
 
 Five rules. Each was found by producing a wrong answer first.
@@ -227,7 +242,8 @@ compilation.
 
 ```
 rust/src/scen/     one module per framework, plus the shared baseline
-hs/bench/          one module per olmecs scenario
+hs/bench/          one module per olmecs scenario, plus supplementary drivers
+                   (CoreBench, ParallelBench) that are not merged into the table
 hs/apecs/          one module per apecs scenario
 scripts/build.sh   build all three sides
 scripts/run.sh     run every scenario, write the table
@@ -235,6 +251,10 @@ scripts/plot.js    read the table, write charts (dependency-free SVG)
 results/           output tables
 results/charts/    the charts embedded at the top of this file
 ```
+
+This repository is the only home for benchmark code. The olmecs checkout no
+longer carries `bench/` or benchmark stanzas; the drivers that used to live
+there (`CoreBench`, `ParallelBench`) were moved into `hs/bench/`.
 
 `rust/src/scen/common.rs` holds the workload constants — entity counts, hit
 rates, the deterministic shuffle — so both sides read the same data.
@@ -254,13 +274,12 @@ opaque new binary blob.
   depends on this machine's L3 size and TLB. Treat it as indicative.
 - **olmecs is x86-only** for its SIMD storages (GHC's NCG does not lower the
   vector primops elsewhere), so on ARM only the Rust columns exist.
-- **apecs is measured uncached.** Every apecs row uses its default `Map` store,
-  not the `Cache`/`SCache`/`UCache` wrappers a production game would add. Those
-  wrappers have a compile-time capacity per component and are a tuning axis, so
-  mixing them in would make each row a different engine. Treat the apecs column
-  as a floor, not as apecs tuned. For the same reason its `scale-*` rows stop at
-  1 M: `Map` is an `IntMap`, and 64 M entities would measure swap, not the
-  library.
+- **apecs is measured tuned.** Every apecs row uses a `UCache` (or, for the
+  eight-float shape, an `SCache`) with a capacity matched to the scenario's
+  component count. The capacity is a type-level constant, so the four
+  `scale-*` sizes each get their own world, and the sweep stops at 1 M where the
+  next capacity would allocate hundreds of megabytes. A `Map` run would be a
+  different engine and is not mixed into the same column.
 
 ## Comparisons that are not like-for-like
 

@@ -120,10 +120,14 @@ all scenarios" is refuted or supported by this scenario, not by scenario 1.
    away. Every scenario prints it.
 5. **CPU pinned, load checked, best of N.** See the olmecs README's "How to
    measure this project" for why all three are required.
-6. **apecs runs on its default `Map` store.** The `Cache`/`SCache`/`UCache`
-   stores are a separate tuning axis with compile-time capacities; mixing them
-   per scenario would make the column several engines. `Map` is the same store
-   in every row, and the `scale-*` rows stop at 1 M for that reason.
+6. **apecs runs on its tuned cache stores.** `UCache` (and `SCache` for the
+   eight-float shape) put components in a fixed-capacity vector indexed by
+   entity id; the capacity is a compile-time constant, so it is chosen as the
+   next power of two above each scenario's component count. This is apecs'
+   documented tuning axis and is how a production world would be configured.
+   `Map` (the default) is a separate engine and is not mixed into the same
+   column. The `scale-*` rows stop at 1 M because the next capacity would
+   require multi-gigabyte tag/value arrays.
 
 ## Measurement hazards (found while building this suite)
 

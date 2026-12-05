@@ -1,13 +1,20 @@
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE DerivingStrategies #-}
 {-# LANGUAGE FlexibleInstances #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE StandaloneDeriving #-}
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TypeFamilies #-}
 
--- | The @lifecycle@ scenario for apecs 0.10.1, on the default 'Map' store.
--- See @SparseBench.hs@ for why the uncached store is the one measured.
+-- | The @lifecycle@ scenario for apecs 0.10.1, tuned.
+--
+-- See @SparseBench.hs@ for the rationale. Both components sit in 'UCache'
+-- stores sized for the whole id space the cycle can reach (10000 spawned plus
+-- 500 respawned, so 16384). That keeps @newEntity@ / @destroy@ as a tag write
+-- plus a vector write instead of an @IntMap@ insert / delete.
 --
 -- One semantic difference from olmecs and the Rust ECSs is worth stating: apecs
 -- has no entity-id free list. @newEntity@ always takes the next id from its
@@ -20,13 +27,26 @@ import Apecs
 import Control.Monad (forM, forM_, replicateM)
 import qualified Data.Time.Clock as Clock
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import qualified Data.Vector.Generic as G
+import qualified Data.Vector.Generic.Mutable as GM
+import qualified Data.Vector.Unboxed as U
 import Text.Printf (printf)
 
 newtype Scalar = Scalar Float deriving (Show)
-instance Component Scalar where type Storage Scalar = Map Scalar
+newtype instance U.Vector Scalar = V_Scalar (U.Vector Float)
+newtype instance U.MVector s Scalar = MV_Scalar (U.MVector s Float)
+deriving newtype instance GM.MVector U.MVector Scalar
+deriving newtype instance G.Vector U.Vector Scalar
+instance U.Unbox Scalar
+instance Component Scalar where type Storage Scalar = UCache 16384 (Map Scalar)
 
 newtype Player = Player Bool deriving (Show)
-instance Component Player where type Storage Player = Map Player
+newtype instance U.Vector Player = V_Player (U.Vector Bool)
+newtype instance U.MVector s Player = MV_Player (U.MVector s Bool)
+deriving newtype instance GM.MVector U.MVector Player
+deriving newtype instance G.Vector U.Vector Player
+instance U.Unbox Player
+instance Component Player where type Storage Player = UCache 16384 (Map Player)
 
 makeWorld "World" [''Scalar, ''Player]
 
