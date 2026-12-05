@@ -540,3 +540,47 @@ pub fn run_multi(reps: usize) -> Report {
         checksum,
     }
 }
+
+// -------------------------------------------------------------- structural
+
+#[inline(never)]
+pub fn run_structural(reps: usize) -> Report {
+    let hits = 1000usize;
+    let (build_ns, (mut w, first)) = time_ns(|| {
+        let mut w = hecs::World::new();
+        let mut ents = Vec::with_capacity(WORLD);
+        for _ in 0..WORLD {
+            ents.push(w.spawn((Pos(0.0, 0.0),)));
+        }
+        let first = ents[..hits].to_vec();
+        (w, first)
+    });
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for e in &first {
+                    w.insert_one(*e, Vel(1.0, 0.5)).unwrap();
+                }
+                for e in &first {
+                    w.remove_one::<Vel>(*e).unwrap();
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    for e in &first {
+        w.insert_one(*e, Vel(1.0, 0.5)).unwrap();
+    }
+    let ck = w.query::<&Vel>().iter().count() as f64;
+    for e in &first {
+        w.remove_one::<Vel>(*e).unwrap();
+    }
+    Report {
+        framework: "hecs 0.11",
+        scenario: "structural",
+        build_ns,
+        update_ns,
+        visited: hits as f64,
+        checksum: ck,
+    }
+}

@@ -564,3 +564,49 @@ pub fn run_multi(reps: usize) -> Report {
         checksum,
     }
 }
+
+// -------------------------------------------------------------- structural
+
+#[inline(never)]
+pub fn run_structural(reps: usize) -> Report {
+    let hits = 1000usize;
+    let (build_ns, (mut w, first)) = time_ns(|| {
+        let mut w = World::default();
+        let ents = w
+            .extend((0..WORLD).map(|_| (Pos(0.0, 0.0),)))
+            .to_vec();
+        let first = ents[..hits].to_vec();
+        (w, first)
+    });
+    let mut best = f64::INFINITY;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            for e in &first {
+                w.entry(*e).unwrap().add_component(Vel(1.0, 0.5));
+            }
+            for e in &first {
+                w.entry(*e).unwrap().remove_component::<Vel>();
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    for e in &first {
+        w.entry(*e).unwrap().add_component(Vel(1.0, 0.5));
+    }
+    let ck = <&Vel>::query().iter(&w).count() as f64;
+    for e in &first {
+        w.entry(*e).unwrap().remove_component::<Vel>();
+    }
+    Report {
+        framework: "legion 0.4",
+        scenario: "structural",
+        build_ns,
+        update_ns: best,
+        visited: hits as f64,
+        checksum: ck,
+    }
+}

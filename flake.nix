@@ -54,9 +54,23 @@
           cabal-install
           # Rust side: pinned, because the compiler version changes the answer.
           (rust-bin.stable."1.95.0".default)
-          # Both need pkg-config for some transitive dependencies
+          # All three sides need pkg-config for transitive dependencies
           pkg-config
+          # C++ side (EnTT): header-only library; the driver is built with g++.
+          # EnTT's version is part of the measurement protocol, like rustc.
+          gcc
+          cmake
+          gnumake
+          entt
+          # C# side (Arch/DefaultEcs): the SDK builds the drivers. Keep it in
+          # the shell so the C# column uses the same pinned toolchain as the
+          # rest of the table.
+          dotnet-sdk_10
         ];
+        # C++ drivers find EnTT through this, not through g++'s include path.
+        shellHook = ''
+          export ENTT_INCLUDE="${pkgs.entt}/include"
+        '';
       };
     });
 

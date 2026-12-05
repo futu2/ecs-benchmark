@@ -26,6 +26,18 @@ pub fn run(framework: &str, scenario: &str) {
 }
 
 fn dispatch(fw: &str, sc: &str, reps: usize) -> Option<Report> {
+    if sc == "structural" {
+        return match fw {
+            "hecs" => Some(hecs_scen::run_structural(reps)),
+            "bevy" => Some(bevy_scen::run_structural(reps)),
+            "shipyard" => Some(shipyard_scen::run_structural(reps)),
+            "specs" => Some(specs_scen::run_structural(reps)),
+            "legion" => Some(legion_scen::run_structural(reps)),
+            "flecs" => Some(flecs_scen::run_structural(reps)),
+            _ => None,
+        };
+    }
+
     if sc == "multi-query" {
         return match fw {
             "hecs" => Some(hecs_scen::run_multi(reps)),

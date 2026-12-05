@@ -101,7 +101,7 @@ portable across these frameworks.
 | build / spawn throughput | partial (`lifecycle`) | yes | yes | yes | yes |
 | bulk spawn | no | no | yes | yes | yes |
 | despawn / free list | partial | no | yes | yes | yes |
-| add / remove component | no | no | yes | yes | yes |
+| add / remove component | yes (baseline/apecs n/a) | no | yes | yes | yes |
 | query width 3+ | partial (3) | no | partial | yes | yes |
 | component width | yes | no | no | yes | partial |
 | sparse hit rate | yes | no | no | partial | no |
@@ -140,7 +140,7 @@ group machinery (the path olmecs just had to fix: it was 7–8 ns/entity against
 1.1 for the fused two-component loop). Every framework here can express it, so
 it is a fair cross-framework row.
 
-### 2. `structural` (P0, next)
+### 2. `structural` (P0, done)
 
 Per cycle, on a 10000-entity world whose entities all have `Position`:
 
@@ -219,7 +219,7 @@ The rules in `SCENARIOS.md` still apply. In particular:
 
 ## Current change
 
-`three-components` and `multi-query` are now implemented in every driver: Rust
+`three-components`, `multi-query` and `structural` are now implemented in every driver: Rust
 baseline + hecs, bevy, shipyard, specs, legion, flecs, plus olmecs and apecs.
 First rows (ns/visited, one core, best of 5):
 
@@ -227,6 +227,7 @@ First rows (ns/visited, one core, best of 5):
 |---|---|---|---|---|---|---|---|---|---|
 | `three-components` | 0.163 | **0.764** | 1.027 | 1.285 | 1.332 | 1.544 | 2.602 | 8.269 | 12.785 |
 | `multi-query` | 0.187 | 0.541 | 0.969 | 0.730 | 1.002 | **0.281** | 1.158 | 6.169 | 2.567 |
+| `structural` | n/a | 47.019 | 148.932 | 19.145 | 87.791 | 206.521 | 33.070 | n/a | 3.783 |
 
 `three-components` separates the generic group path from the fused
 two-component loop: olmecs is 1.7x behind hecs here against 1.6x on `sparse-1`
@@ -239,6 +240,11 @@ have reported that regression if it had existed at the time.
 pays 6.169 because every `cmap` is a full cache walk over four 16384-entry
 stores.
 
-The other scenarios above are listed in priority order so the next round can
+`structural` puts olmecs second, behind specs (3.78) and ahead of every archetype
+engine: 19.15 against hecs 47.02, shipyard 33.07, bevy 87.79, legion 148.93 and
+flecs 206.52. apecs and baseline are `n/a` for the reasons recorded in
+`SCENARIOS.md`.
+
+The remaining scenarios above are listed in priority order so the next round can
 pick them up without re-doing this survey.
 

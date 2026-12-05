@@ -550,3 +550,47 @@ pub fn run_multi(reps: usize) -> Report {
         checksum,
     }
 }
+
+// -------------------------------------------------------------- structural
+
+#[inline(never)]
+pub fn run_structural(reps: usize) -> Report {
+    let hits = 1000usize;
+    let (build_ns, (mut w, first)) = time_ns(|| {
+        let mut w = World::new();
+        let mut ents = Vec::with_capacity(WORLD);
+        for _ in 0..WORLD {
+            ents.push(w.spawn(Pos(0.0, 0.0)).id());
+        }
+        let first = ents[..hits].to_vec();
+        (w, first)
+    });
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for e in &first {
+                    w.entity_mut(*e).insert(Vel(1.0, 0.5));
+                }
+                for e in &first {
+                    w.entity_mut(*e).remove::<Vel>();
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    for e in &first {
+        w.entity_mut(*e).insert(Vel(1.0, 0.5));
+    }
+    let ck = w.query::<&Vel>().iter(&w).count() as f64;
+    for e in &first {
+        w.entity_mut(*e).remove::<Vel>();
+    }
+    Report {
+        framework: "bevy_ecs 0.20",
+        scenario: "structural",
+        build_ns,
+        update_ns,
+        visited: hits as f64,
+        checksum: ck,
+    }
+}

@@ -662,3 +662,52 @@ pub fn run_multi(reps: usize) -> Report {
         checksum,
     }
 }
+
+// -------------------------------------------------------------- structural
+
+#[inline(never)]
+pub fn run_structural(reps: usize) -> Report {
+    let hits = 1000usize;
+    let (build_ns, (mut w, first)) = time_ns(|| {
+        let mut w = World::new();
+        w.register::<Pos>();
+        w.register::<Vel>();
+        let ents: Vec<Entity> = w.entities().create_iter().take(WORLD).collect();
+        let mut pos = w.write_storage::<Pos>();
+        for e in &ents {
+            pos.insert(*e, Pos(0.0, 0.0)).unwrap();
+        }
+        drop(pos);
+        let first = ents[..hits].to_vec();
+        (w, first)
+    });
+    let mut vel = w.write_storage::<Vel>();
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for e in &first {
+                    vel.insert(*e, Vel(1.0, 0.5)).unwrap();
+                }
+                for e in &first {
+                    vel.remove(*e);
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    for e in &first {
+        vel.insert(*e, Vel(1.0, 0.5)).unwrap();
+    }
+    let ck = (&vel).join().count() as f64;
+    for e in &first {
+        vel.remove(*e);
+    }
+    Report {
+        framework: "specs 0.20",
+        scenario: "structural",
+        build_ns,
+        update_ns,
+        visited: hits as f64,
+        checksum: ck,
+    }
+}

@@ -188,3 +188,12 @@ shipyard 0.11|multi-query|1198260.0|46315.9|1.1579|533460000.0
 hecs 0.11|multi-query|686555.0|21649.8|0.5412|533460000.0
 legion 0.4|multi-query|860613.0|38776.3|0.9694|533400000.0
 flecs 0.1|multi-query|9839479.0|11249.6|0.2812|533400000.0
+bevy_ecs 0.20|structural|743170.0|87790.9|87.7909|1000.0
+apecs 0.10.1|structural|n/a|n/a|n/a|n/a
+olmecs|structural|0|0|19.145|1000
+legion 0.4|structural|399903.0|148931.6|148.9316|1000.0
+shipyard 0.11|structural|473635.0|33070.2|33.0702|1000.0
+specs 0.20|structural|300565.0|3782.5|3.7825|1000.0
+rust baseline|structural|n/a|n/a|n/a|n/a
+hecs 0.11|structural|528880.0|47019.3|47.0193|1000.0
+flecs 0.1|structural|4877045.0|206521.2|206.5212|1000.0

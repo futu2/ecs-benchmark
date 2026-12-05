@@ -764,3 +764,54 @@ pub fn run_multi(reps: usize) -> Report {
         checksum,
     }
 }
+
+// -------------------------------------------------------------- structural
+
+#[inline(never)]
+pub fn run_structural(reps: usize) -> Report {
+    let hits = 1000usize;
+    let (build_ns, (mut w, first)) = time_ns(|| {
+        let mut w = World::new();
+        w.component::<Pos>();
+        w.component::<Vel>();
+        let mut ents = Vec::with_capacity(WORLD);
+        for _ in 0..WORLD {
+            ents.push(w.entity().add::<Pos>().set(Pos { x: 0.0, y: 0.0 }));
+        }
+        let first = ents[..hits].to_vec();
+        (w, first)
+    });
+    let mut best = f64::INFINITY;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            for e in &first {
+                e.add::<Vel>().set(Vel { x: 1.0, y: 0.5 });
+            }
+            for e in &first {
+                e.remove::<Vel>();
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    for e in &first {
+        e.add::<Vel>().set(Vel { x: 1.0, y: 0.5 });
+    }
+    let mut ck = 0.0;
+    let f = w.filter_builder().with_components::<(Pos, Vel)>().build();
+    f.iter(|it| ck += it.count() as f64);
+    for e in &first {
+        e.remove::<Vel>();
+    }
+    Report {
+        framework: "flecs 0.1",
+        scenario: "structural",
+        build_ns,
+        update_ns: best,
+        visited: hits as f64,
+        checksum: ck,
+    }
+}

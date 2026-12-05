@@ -10,9 +10,9 @@ generator with a table around it.
 
 ## The short version
 
-![Geometric mean across the 13 base scenarios](results/charts/overview.svg)
+![Geometric mean across the 14 base scenarios](results/charts/overview.svg)
 
-One number per implementation, averaged over the thirteen base scenarios. The
+One number per implementation, averaged over the fourteen base scenarios. The
 shape is not "one library wins": **hecs wins most of the bulk rows**, olmecs
 takes `lifecycle` by a hair, apecs takes `random-access`, and flecs wins the
 high-hit-rate `sparse-*` rows outright.

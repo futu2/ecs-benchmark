@@ -137,6 +137,28 @@ construction, borrow checking) is invisible when only one query exists. This is
 the cheapest way to separate "cached query" from "query constructed every
 frame" in a user-facing API. Every framework can express it.
 
+### 9. `structural` — add and remove a component
+
+10000 entities with `Position`; the first 1000 get `Velocity` in each cycle and
+then lose it. Reported per entity per cycle:
+
+```
+for e in first 1000: add Velocity
+for e in first 1000: remove Velocity
+```
+
+Purpose: the add/remove path, not spawn/despawn. For archetype engines this is
+a table move per entity; for sparse-set engines it is an insert into (or
+swap-remove from) the store. `lifecycle` mixes this with allocator and world
+creation, so it cannot separate the two.
+
+Two cells are `n/a` for API reasons, not workload shortcuts:
+
+- `rust baseline` has no entity layer, so there is no component to add.
+- `apecs 0.10.1` has per-entity `destroy` but no public per-component removal;
+  the closest operation would delete the whole entity, which is a different
+  workload.
+
 ## What is deliberately *not* measured
 
 - **Multi-threading in this table.** Every row is pinned to one core. olmecs

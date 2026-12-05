@@ -1,6 +1,6 @@
 # Results
 
-2026-12-05。9 个实现（8 个框架 + 一个裸 `Vec` 基线），21 个场景（不含并行），
+2026-12-05。9 个实现（8 个框架 + 一个裸 `Vec` 基线），22 个场景（不含并行），
 `results/table.txt` 共 **171 个数据行**（加表头 172 行）。
 
 单位是 **ns / 每个实际被访问的实体**，越低越好。`update_ns` 是查询耗时，
@@ -301,7 +301,7 @@ apecs 0.10.1 是这批 Haskell ECS 里最成熟的对照。它的组件存储是
 
 ---
 
-## 1. 十三个基础场景
+## 1. 十四个基础场景
 
 | 场景 | baseline | **olmecs** | hecs | bevy_ecs | shipyard | legion | flecs | specs | apecs |
 |---|---|---|---|---|---|---|---|---|---|
@@ -315,6 +315,7 @@ apecs 0.10.1 是这批 Haskell ECS 里最成熟的对照。它的组件存储是
 | `shapes-f32x8` | 3.680 | 3.320 | **1.275** | 1.880 | 1.442 | 2.398 | 2.966 | 12.434 | 10.266 |
 | `three-components` | 0.163 | 1.285 | **0.764** | 1.332 | 2.602 | 1.027 | 1.544 | 12.785 | 8.269 |
 | `multi-query` | 0.187 | 0.730 | **0.541** | 1.002 | 1.158 | 0.969 | 0.281 | 2.567 | 6.169 |
+| `structural` | — | 19.145 | 47.019 | 87.791 | 33.070 | 148.932 | 206.521 | 3.783 | — |
 | `random-access` | 0.678 | 10.165 | 16.240 | 11.071 | 36.244 | 14.936 | 64.304 | — | **1.912** |
 | `lifecycle` | 0.066 | 26.17 | 29.410 | 61.033 | 56.658 | **26.377** | 664.296 | 38.369 | 31.51 |
 | `many-archetypes` | 0.367 | **0.625** | 0.261 | 0.600 | **0.226** | 0.711 | — | 2.433 | 4.225 |
@@ -337,6 +338,10 @@ hecs 16.240）。olmecs 现在只剩 `lifecycle` 第一（26.17 对 legion 26.38
   bevy 1.002、shipyard 1.158、specs 2.567、apecs 6.169 更慢）。四查询一帧，
   每次查询都从用户 API 重建；olmecs 的每个 `cmap` 只做一次对齐判定（有缓存），
   所以多查询场景反而比单查询的每条更接近 hecs。
+- **`structural` 第 2**（19.15；specs 3.78 更快，shipyard 33.07、hecs 47.02、
+  bevy 87.79、legion 148.93、flecs 206.52 更慢；baseline/apecs 因 API 缺失为
+  `n/a`）。这条只做 add/remove，不含 spawn/despawn；olmecs 的稀疏集 insert/
+  delete 比 archetype 引擎的换表便宜，但比 specs 的 `Vec<Option<T>>` 赋值贵。
 - **`lifecycle` 第 1**（26.17；legion 26.38 只差 0.8%，hecs 29.41、apecs 31.51、
   specs 38.37 更慢）。这条走完整 `spawn`/`despawn`：分配器发号与归还、`despawn`
   遍历世界里每一个 store。本轮把 free-flag 数组的扩容挪到「申请新号段」时，
@@ -443,7 +448,7 @@ baseline（裸 `Vec`，无实体层）在 1 M → 4 M 之间工作集离开 L3�
 `Olmecs` 的核心 API 现在有 `cmapPar` / `cmapParWith`（`Olmecs.System`），把
 `c -> c` 和两组件 join 的 fused loop 切成连续区间，交给 RTS capabilities。
 本表仍然是**单核**协议（`taskset -c 6`），并行与它不是同一个测量口径，所以
-21 个场景里没有 `parallel-*` 行；并行 scaling 单独放在 §9。
+22 个场景里没有 `parallel-*` 行；并行 scaling 单独放在 §9。
 
 此前那张平行表测的是 `Olmecs.SimdLanes` 的裸 `ArchN` 分块循环——引擎层，
 不是核心 API，那批数据和 bench 已删除。现在的 `cmapPar` 走的是标准
@@ -460,12 +465,13 @@ baseline（裸 `Vec`，无实体层）在 1 M → 4 M 之间工作集离开 L3�
 | `shapes-f32x8` | hecs 1.275 | specs 12.434；olmecs 3.320 |
 | `three-components` | hecs 0.764 | specs 12.785；olmecs 1.285 |
 | `multi-query` | flecs 0.281 | specs 2.567；olmecs 0.730 |
+| `structural` | **specs 3.783** | flecs 206.521；olmecs 19.145 |
 | `random-access` | **apecs 1.912** | olmecs 10.165；flecs 64.304、shipyard 36.244 |
 | `lifecycle` | **olmecs 26.17** / legion 26.377 | **flecs 664.296**，比次差的 shipyard(56.658) 差 11.7 倍 |
 | `many-archetypes` | shipyard 0.226 / hecs 0.261 | specs 2.433；olmecs 0.625 |
 
 - **olmecs 只剩 `lifecycle` 一个第一（0.8% 在噪声里）。** `random-access` 被调优后的 apecs 拿走（1.912
-  对 10.165）；其余基础场景它比 hecs 慢 1.4–2.6 倍，`shapes-f32x8` 只赢 specs。
+  对 10.165）；其余 bulk 场景它比 hecs 慢 1.4–2.6 倍，`shapes-f32x8` 只赢 specs。
   这不是 bench 的选择问题，是标准 API 的逐实体成本。
 - **shipyard 是双面性最强的。** `many-archetypes` 第一（0.226），`random-access`
   倒数第二（36.244，比 hecs 慢 2.2 倍、比 bevy 慢 3.3 倍）。
@@ -536,6 +542,9 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
 - **olmecs 只剩 `lifecycle` 一个第一**（26.17 对 legion 26.377，0.8% 在噪声里）。`random-access` 被调优后的 apecs
   拿走（1.912 对 10.165），`many-archetypes` 第 4，其余 bulk
   场景排在 hecs/bevy/shipyard/legion 之后。这是标准游戏 API 的数字。
+- **`structural` 第 2**（19.15；specs 3.78 更快，shipyard 33.07、hecs 47.02、
+  bevy 87.79、legion 148.93、flecs 206.52 更慢）。只做 add/remove，olmecs
+  的稀疏集 insert/delete 比 archetype 换表便宜。
 - **olmecs 的查询建立成本基本为零**：`sparse-*` 摆幅 1.17x，对照 flecs 34.5x、
   specs 26.8x。
 - **olmecs 的规模曲线几乎完全平坦**（1 K–64 M 漂移 1.14x），高度是 0.928–1.055
@@ -589,7 +598,7 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
 
 上表每一行仍是单核、`taskset -c 6`。olmecs 现在有 `cmapPar` / `cmapParWith`，
 把 `c -> c` 和两组件 join 的 fused loop 切成连续区间，交给 RTS capabilities；
-它和上表不是同一个测量协议，所以单独列在这里，不混进 21 个场景。
+它和上表不是同一个测量协议，所以单独列在这里，不混进 22 个场景。
 
 12 capabilities、`taskset -c 0-11`、`+RTS -N12`：
 
