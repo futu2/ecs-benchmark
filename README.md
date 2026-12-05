@@ -15,7 +15,7 @@ generator with a table around it.
 One number per implementation, averaged over the eleven base scenarios. The
 shape is not "one library wins": **hecs wins most of the bulk rows**, olmecs
 wins `random-access`, and flecs wins the high-hit-rate `sparse-*` rows outright.
-The gap between olmecs and hecs on bulk work is now **1.2–2.9x**, down from the
+The gap between olmecs and hecs on bulk work is now **1.2–2.6x**, down from the
 3–6x of the pre-optimisation version.
 
 apecs is included as the other mature Haskell ECS. Its column is measured on the
@@ -30,7 +30,7 @@ still appears in the table and in the ratio chart, where the axis can hold it.
 
 ![Per-entity cost vs entity count](results/charts/scale.svg)
 
-olmecs goes from 0.916 ns/entity at 1 K to 1.047 at 64 M — **1.14x over five
+olmecs goes from 0.963 ns/entity at 1 K to 1.086 at 64 M — **1.13x over five
 orders of magnitude**. That is the signature of a fixed per-entity instruction
 cost: typed component reads and writes dominate before memory latency does.
 
@@ -64,7 +64,7 @@ The interesting rows are the ones that disagree with each other:
 The same `pos+vel` query, varying only what fraction of entities carry `Vel`.
 A flat line means no per-query setup cost.
 
-olmecs moves 1.14x from 1% to 100% — essentially flat, because the 1.14x is
+olmecs moves 1.16x from 1% to 100% — essentially flat, because the 1.16x is
 almost entirely the real difference in work. flecs moves **34.5x** and specs
 **26.8x**: at 1% hit rate, nearly all of their time is constructing the query,
 not iterating it.
@@ -74,7 +74,7 @@ not iterating it.
 ![Component width](results/charts/shapes.svg)
 
 olmecs' core `cmap` is a scalar loop, so 8 → 16 → 32-byte components cost
-0.925 → 1.813 → 3.674 ns, roughly linear in field count. There is no `addps` in
+0.931 → 1.733 → 3.330 ns, roughly linear in field count. There is no `addps` in
 this path; the SIMD lanes live in `Olmecs.SimdLanes`, which is not re-exported
 and not benchmarked here. hecs stays slower than that model would predict at
 `f32x8` (1.275) because its query paths vectorise differently per width.
@@ -246,9 +246,10 @@ opaque new binary blob.
 
 ## Honest limits
 
-- **Single-threaded** except where a framework's own parallel API is being
-  measured. bevy has `par_iter`, shipyard uses rayon, hecs has no built-in
-  parallel iteration.
+- **Single-threaded table.** Every row is pinned to one core. olmecs now has
+  `cmapPar` (and the other frameworks have their own parallel APIs), but those
+  numbers are not in this table: a parallel row is a different measurement
+  protocol. See the olmecs README for `cmapPar` scaling.
 - **One machine.** The `scale-4000000` row and anything near a cache boundary
   depends on this machine's L3 size and TLB. Treat it as indicative.
 - **olmecs is x86-only** for its SIMD storages (GHC's NCG does not lower the

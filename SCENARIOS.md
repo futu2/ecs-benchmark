@@ -101,8 +101,9 @@ all scenarios" is refuted or supported by this scenario, not by scenario 1.
 
 ## What is deliberately *not* measured
 
-- **Multi-threading.** Out of scope: olmecs is single-threaded and comparing
-  it against a parallel framework would measure thread count, not design.
+- **Multi-threading in this table.** Every row is pinned to one core. olmecs
+  now has `cmapPar`, but its parallel scaling is measured separately (thread
+  count is a different variable from ECS design).
 - **Serialisation.** Not an ECS core operation.
 - **Systems scheduling / dependency graphs.** Framework-specific; no common
   contract to compare against.
