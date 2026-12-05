@@ -189,6 +189,24 @@ Two cells are `n/a` for API reasons, not workload shortcuts:
    column. The `scale-*` rows stop at 1 M because the next capacity would
    require multi-gigabyte tag/value arrays.
 
+## C# / fennecs specifics
+
+The C# driver (`cs/FennecsBench`) runs fennecs 0.7.3 on .NET SDK 10 with
+tiered compilation disabled, and warms every generic `Spawn`/`Add`/`Stream`/`For`
+instantiation once before a scenario starts. Without that warm-up the first
+scenario's `build` column is mostly JIT time, which is a .NET startup property,
+not ECS work.
+
+Two consequences are visible and are not hidden:
+
+- **Per-entity spawn is ~1 us.** `World.Spawn().Add(...)` is the per-entity path
+  every other driver uses, and fennecs is much slower on it than its own
+  README benchmark, which uses the batch `EntityTemplate` path. `lifecycle`
+  and `structural` are therefore dominated by that path rather than by query
+  iteration.
+- **The scale sweep stops at 1 M.** 4 M is ~4 s and ~100 MB per build in this
+  path; the 4 M–64 M rows are `n/a` as a driver hard cap, not a library limit.
+
 ## Measurement hazards (found while building this suite)
 
 ### The compiler version can move one column and leave the rest intact

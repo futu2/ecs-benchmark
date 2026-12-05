@@ -116,20 +116,40 @@ build_apecs() {
   echo "   $out/*"
 }
 
+build_cs() {
+  echo "== C# (fennecs) =="
+  if ! command -v dotnet >/dev/null 2>&1; then
+    echo "   dotnet not found on PATH. Enter the dev shell first: nix develop" >&2
+    return 1
+  fi
+  # Keep NuGet and the SDK home inside the repo so a sandboxed/offline run
+  # does not depend on ~/.nuget or ~/.dotnet. The first build needs network
+  # (or a warm cache); after that `--offline` works.
+  (
+    cd "$root/cs/FennecsBench" &&
+    DOTNET_CLI_HOME="$root/.dotnet" \
+    NUGET_PACKAGES="$root/.nuget" \
+    dotnet build -c Release --nologo
+  ) || return 1
+  echo "   $root/cs/FennecsBench/bin/Release/net10.0/ecs-benchmark-fennecs.dll"
+}
 case "$what" in
   rust) build_rust ;;
   hs) build_hs ;;
   apecs) build_apecs ;;
+  cs) build_cs ;;
   all)
     build_rust
     build_hs
     build_apecs
+    build_cs
     ;;
   *)
-    echo "usage: $0 [all|rust|hs|apecs]" >&2
+    echo "usage: $0 [all|rust|hs|apecs|cs]" >&2
     exit 2
     ;;
 esac
 
 echo
 echo "next: ./scripts/run.sh"
+

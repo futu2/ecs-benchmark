@@ -1,6 +1,6 @@
 # ECS benchmark
 
-Cross-framework benchmark: five Rust ECS libraries, olmecs, and apecs,
+Cross-framework benchmark: six Rust ECS libraries, fennecs (C#), olmecs, and apecs,
 measured the same way, in one repo.
 
 Everything here exists because the numbers it produces were wrong at least once
@@ -27,6 +27,13 @@ read `results/RESULTS.md` §0.6 before using those numbers.
 
 apecs now appears in all the charts: its tuned bulk rows are 7–10 ns and its
 `random-access` row is 1.912, so it no longer needs a separate axis.
+
+`fennecs 0.7.3` is the C# column, built with .NET SDK 10 from the flake. Its
+update rows are comparable, but its per-entity `Spawn().Add` path costs ~1 us
+per entity against ~20-50 ns for the archetype engines; `structural` and
+`lifecycle` are dominated by that, and its scale sweep stops at 1 M (4 M would
+be ~4 s per build and ~100 MB; 64 M would be ~1 min and several GB). The C# table in `results/RESULTS.md` keeps
+those caveats next to the numbers instead of hiding them in a wide table.
 
 ## Scaling: olmecs is flat; the 4 M step belongs to baseline and hecs
 

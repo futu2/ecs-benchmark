@@ -1,5 +1,5 @@
 {
-  description = "Cross-framework ECS benchmark: Rust frameworks and olmecs";
+  description = "Cross-framework ECS benchmark: Rust, C#, and Haskell ECS libraries";
 
   # Design note: olmecs is NOT a flake input here.
   #

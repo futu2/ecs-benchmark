@@ -25,3 +25,9 @@ dist-newstyle/
 .nix-cache/
 .nixck/
 .ablate*/
+
+# C# / .NET side: NuGet packages, the SDK's home, and build output.
+.dotnet/
+.nuget/
+cs/**/bin/
+cs/**/obj/

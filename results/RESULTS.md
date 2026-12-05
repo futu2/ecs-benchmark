@@ -1,6 +1,6 @@
 # Results
 
-2026-12-05。9 个实现（8 个框架 + 一个裸 `Vec` 基线），22 个场景（不含并行），
+2026-12-05。10 个实现（9 个框架 + 一个裸 `Vec` 基线），22 个场景（不含并行），
 `results/table.txt` 共 **171 个数据行**（加表头 172 行）。
 
 单位是 **ns / 每个实际被访问的实体**，越低越好。`update_ns` 是查询耗时，
@@ -356,6 +356,44 @@ hecs 16.240）。olmecs 现在只剩 `lifecycle` 第一（26.17 对 legion 26.38
 仍然快，但它不在 `Olmecs` 顶层，用户要自己搭 archetype 数组才能拿到；把它写进
 这一列就是把内核当成产品。想看内核数字，见 olmecs 仓库 README 的
 「 specialised engines」一节，两组数分开列。
+
+### C# (fennecs 0.7.3)
+
+The tenth column is a C# archetype ECS, built with .NET SDK 10 in the same
+flake. It is split out of the main table because its **build/spawn path is an
+order of magnitude slower** than the Rust and Haskell columns, and because its
+scale sweep stops at 1 M; putting it in the same wide table would bury both
+facts. Update rows are directly comparable.
+
+| scenario | fennecs | hecs | olmecs |
+|---|---|---|---|
+| `sparse-1` | 9.247 | **0.656** | 1.079 |
+| `sparse-10` | 2.361 | **0.477** | 0.997 |
+| `sparse-50` | 1.891 | **0.541** | 0.986 |
+| `sparse-90` | 1.751 | **0.515** | 0.984 |
+| `sparse-100` | 1.726 | **0.506** | 0.919 |
+| `shapes-f32x2` | 2.425 | **0.482** | 0.929 |
+| `shapes-f32x4` | 2.682 | **1.031** | 1.735 |
+| `shapes-f32x8` | 3.868 | **1.275** | 3.320 |
+| `three-components` | 2.375 | **0.764** | 1.285 |
+| `multi-query` | 1.872 | **0.541** | 0.730 |
+| `structural` | 962.6 | 47.019 | **19.145** |
+| `random-access` | 23.561 | 16.240 | **10.165** |
+| `lifecycle` | 841.5 | **29.410** | 26.17 |
+| `many-archetypes` | 1.693 | **0.261** | 0.625 |
+| `scale-1K … 1M` | 1.637–3.185 | 0.499–0.545 | 0.928–0.949 |
+
+Why the `structural` and `lifecycle` rows are so far out: fennecs' per-entity
+`Spawn().Add(...)` / `Add` / `Remove` path costs about **1 µs per entity** in
+this driver, against ~20–50 ns for the archetype engines. Its own README
+benchmark uses the batch `EntityTemplate` path for creation, which is a
+different operation; this table measures the per-entity API every framework
+uses. The build column in `results/table.txt` shows the same ~1 µs/entity.
+
+The scale sweep stops at 1 M because 4 M would be ~4 s per build and ~100 MB
+in this per-entity path; 64 M would be about a minute and several GB. The four
+larger rows are `n/a` as a **driver hard cap**, not a library limit; that is
+recorded in `SCENARIOS.md`.
 
 ### 命中率：olmecs 几乎没有查询建立成本
 

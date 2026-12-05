@@ -29,6 +29,7 @@ const ORDER = [
   "flecs 0.1",
   "specs 0.20",
   "apecs 0.10.1",
+  "fennecs 0.7.3",
   "rust baseline",
 ];
 
@@ -43,6 +44,7 @@ const SHORT = {
   "flecs 0.1": "flecs",
   "specs 0.20": "specs",
   "apecs 0.10.1": "apecs",
+  "fennecs 0.7.3": "fennecs",
   "rust baseline": "baseline",
 };
 
@@ -56,6 +58,7 @@ const COLOR = {
   "flecs 0.1": "#8c564b",
   "specs 0.20": "#bcbd22",
   "apecs 0.10.1": "#17becf",
+  "fennecs 0.7.3": "#e377c2",
   "rust baseline": "#9e9e9e",
 };
 

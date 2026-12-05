@@ -23,6 +23,9 @@ set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
+export DOTNET_CLI_HOME=${DOTNET_CLI_HOME:-$root/.dotnet}
+export NUGET_PACKAGES=${NUGET_PACKAGES:-$root/.nuget}
+
 which_side=${1:-all}
 CPU=${CPU:-6}
 RUNS=${RUNS:-5}
@@ -53,8 +56,10 @@ best_of() {
 RUST_BIN=rust/target/release/ecs-benchmark
 HS_BIN=hs/build
 APECS_BIN=hs/build-apecs
+CS_BIN=cs/FennecsBench/bin/Release/net10.0/ecs-benchmark-fennecs.dll
 
 rust_frameworks="baseline hecs bevy shipyard specs legion flecs"
+cs_scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 three-components multi-query structural random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000"
 scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 three-components multi-query structural random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000 scale-4000000 scale-16000000 scale-32000000 scale-64000000"
 
 {
@@ -254,6 +259,26 @@ if [ "$which_side" = "all" ] || [ "$which_side" = "apecs" ]; then
       grep -q "^apecs 0.10.1|$sc|" "$NEW_OUT" \
         || echo "apecs 0.10.1|$sc|n/a|n/a|n/a|n/a" >> "$NEW_OUT"
     done
+  fi
+fi
+
+if [ "$which_side" = "all" ] || [ "$which_side" = "cs" ]; then
+  echo "== fennecs =="
+  if [ -f "$CS_BIN" ]; then
+    for sc in $cs_scenarios; do
+      line=$(best_of dotnet "$CS_BIN" "$sc")
+      case "$line" in \|n/a*) line="fennecs 0.7.3|$sc|n/a|n/a|n/a|n/a" ;; esac
+      echo "$line" >> "$NEW_OUT"
+      printf "  %-22s %s\n" "$sc" "$(echo "$line" | cut -d"|" -f5)"
+    done
+    # fennecs is capped at 1 M in the driver: its per-entity spawn path costs
+    # ~1 us, so 4 M+ is hours and GBs; report the honest n/a instead.
+    for sc in $scenarios; do
+      grep -q "^fennecs 0.7.3|$sc|" "$NEW_OUT" \
+        || echo "fennecs 0.7.3|$sc|n/a|n/a|n/a|n/a" >> "$NEW_OUT"
+    done
+  else
+    echo "missing $CS_BIN -- run scripts/build.sh cs" >&2
   fi
 fi
 

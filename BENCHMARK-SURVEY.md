@@ -223,11 +223,11 @@ The rules in `SCENARIOS.md` still apply. In particular:
 baseline + hecs, bevy, shipyard, specs, legion, flecs, plus olmecs and apecs.
 First rows (ns/visited, one core, best of 5):
 
-| scenario | baseline | hecs | legion | **olmecs** | bevy | flecs | shipyard | apecs | specs |
+| scenario | baseline | hecs | legion | **olmecs** | bevy | flecs | shipyard | apecs | specs | fennecs |
 |---|---|---|---|---|---|---|---|---|---|
-| `three-components` | 0.163 | **0.764** | 1.027 | 1.285 | 1.332 | 1.544 | 2.602 | 8.269 | 12.785 |
-| `multi-query` | 0.187 | 0.541 | 0.969 | 0.730 | 1.002 | **0.281** | 1.158 | 6.169 | 2.567 |
-| `structural` | n/a | 47.019 | 148.932 | 19.145 | 87.791 | 206.521 | 33.070 | n/a | 3.783 |
+| `three-components` | 0.163 | **0.764** | 1.027 | 1.285 | 1.332 | 1.544 | 2.602 | 8.269 | 12.785 | 2.375 |
+| `multi-query` | 0.187 | 0.541 | 0.969 | 0.730 | 1.002 | **0.281** | 1.158 | 6.169 | 2.567 | 1.872 |
+| `structural` | n/a | 47.019 | 148.932 | 19.145 | 87.791 | 206.521 | 33.070 | n/a | 3.783 | 962.625 |
 
 `three-components` separates the generic group path from the fused
 two-component loop: olmecs is 1.7x behind hecs here against 1.6x on `sparse-1`
@@ -239,6 +239,11 @@ have reported that regression if it had existed at the time.
 (0.281) and hecs (0.541) at 0.730, ahead of legion, bevy and shipyard; apecs
 pays 6.169 because every `cmap` is a full cache walk over four 16384-entry
 stores.
+
+`structural` also exposes fennecs' per-entity spawn/add path: 962.6 ns per
+entity per cycle, against 47.02 for hecs and 19.15 for olmecs. Its update rows
+are competitive at 1.7-2.4 ns, but the build path is a separate story, kept in
+the C# table in `results/RESULTS.md`.
 
 `structural` puts olmecs second, behind specs (3.78) and ahead of every archetype
 engine: 19.15 against hecs 47.02, shipyard 33.07, bevy 87.79, legion 148.93 and
