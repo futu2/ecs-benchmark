@@ -435,3 +435,59 @@ pub fn run_scale(n: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------- three components
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Health(pub f32);
+
+fn build_three(n: usize, hits: usize) -> World {
+    let mut w = World::default();
+    let triples: Vec<(Pos, Vel, Health)> = (0..hits)
+        .map(|_| (Pos(0.0, 0.0), Vel(1.0, 0.5), Health(1.0)))
+        .collect();
+    let loners: Vec<(Pos,)> = (hits..n).map(|_| (Pos(0.0, 0.0),)).collect();
+    w.extend(triples);
+    w.extend(loners);
+    w
+}
+
+#[inline(never)]
+pub fn three(mut w: World, hits: usize, reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            let mut q = <(&mut Pos, &Vel, &Health)>::query();
+            for (p, v, h) in q.iter_mut(&mut w) {
+                p.0 += v.0;
+                p.1 += v.1 + h.0 * 0.5;
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    let mut ck = 0.0;
+    let mut q = <(&Pos, &Vel, &Health)>::query();
+    for (p, v, h) in q.iter(&w) {
+        ck += p.0 as f64 + v.0 as f64 + h.0 as f64;
+    }
+    let _ = hits;
+    (best, ck)
+}
+
+pub fn run_three(reps: usize) -> Report {
+    let hits = THREE_HITS;
+    let (build_ns, w) = time_ns(|| build_three(WORLD, hits));
+    let (update_ns, checksum) = three(w, hits, reps);
+    Report {
+        framework: "legion 0.4",
+        scenario: "three-components",
+        build_ns,
+        update_ns,
+        visited: hits as f64,
+        checksum,
+    }
+}

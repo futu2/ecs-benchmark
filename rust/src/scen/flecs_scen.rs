@@ -569,3 +569,85 @@ pub fn run_scale(n: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------- three components
+
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct Health {
+    pub v: f32,
+}
+
+fn build_three(n: usize, hits: usize) -> World {
+    let mut w = World::new();
+    w.component::<Pos>();
+    w.component::<Vel>();
+    w.component::<Health>();
+    for i in 0..n {
+        if i < hits {
+            w.entity()
+                .add::<Pos>().set(Pos { x: 0.0, y: 0.0 })
+                .add::<Vel>().set(Vel { x: 1.0, y: 0.5 })
+                .add::<Health>().set(Health { v: 1.0 });
+        } else {
+            w.entity().add::<Pos>().set(Pos { x: 0.0, y: 0.0 });
+        }
+    }
+    w
+}
+
+#[inline(never)]
+pub fn three(mut w: World, hits: usize, reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            let f = w
+                .filter_builder()
+                .with_components::<(Pos, Vel, Health)>()
+                .build();
+            f.iter(|it| {
+                let mut ps = it.field::<Pos>(1);
+                let vs = it.field::<Vel>(2);
+                let hs = it.field::<Health>(3);
+                for i in 0..it.count() {
+                    let p = ps.get_mut(i);
+                    let v = vs.get(i);
+                    let h = hs.get(i);
+                    p.x += v.x;
+                    p.y += v.y + h.v * 0.5;
+                }
+            });
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    let mut ck = 0.0;
+    let f = w
+        .filter_builder()
+        .with_components::<(Pos, Vel, Health)>()
+        .build();
+    f.iter(|it| {
+        let ps = it.field::<Pos>(1);
+        for i in 0..it.count() {
+            ck += ps.get(i).x as f64;
+        }
+    });
+    let _ = hits;
+    (best, ck)
+}
+
+pub fn run_three(reps: usize) -> Report {
+    let hits = THREE_HITS;
+    let (build_ns, w) = time_ns(|| build_three(WORLD, hits));
+    let (update_ns, checksum) = three(w, hits, reps);
+    Report {
+        framework: "flecs 0.1",
+        scenario: "three-components",
+        build_ns,
+        update_ns,
+        visited: hits as f64,
+        checksum,
+    }
+}

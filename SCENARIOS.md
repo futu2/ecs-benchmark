@@ -36,7 +36,7 @@ Two phases are reported separately, because they answer different questions:
 Mixing them (as some ECS benchmarks do) hides the fact that a framework can be
 fast at one and slow at the other.
 
-## The six scenarios
+## The scenarios
 
 ### 1. `dense` — the standard pos_vel workload
 
@@ -98,6 +98,24 @@ here; those that cache the matched set win.
 Purpose: the opposite of bulk iteration. Bulk-optimised layouts (arrays, SIMD)
 lose to hash/id-indexed storage here. Any claim that one design is "fastest in
 all scenarios" is refuted or supported by this scenario, not by scenario 1.
+
+### 7. `three-components` — the smallest non-fused join
+
+10000 entities; the first 1000 carry `Velocity` and `Health`, the rest only
+`Position`. The update reads all three and writes `Position`:
+
+```
+pos.x += vel.x
+pos.y += vel.y + health * 0.5
+```
+
+Purpose: the two-component `pos += vel` is the smallest possible join and is
+special-cased in several engines. A three-component query is the smallest one
+that goes through generic group machinery, so it exposes per-row store lookups,
+uncached alignment checks and query-construction overhead that the `sparse-*`
+rows cannot see. It is also the shape most game systems actually write.
+
+Every framework can express this, so there are no `n/a` cells on this row.
 
 ## What is deliberately *not* measured
 

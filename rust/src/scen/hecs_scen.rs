@@ -417,3 +417,58 @@ pub fn run_scale(n: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------- three components
+
+#[derive(Clone, Copy)]
+pub struct Health(pub f32);
+
+fn build_three(n: usize, hits: usize) -> hecs::World {
+    let mut w = hecs::World::new();
+    for i in 0..n {
+        if i < hits {
+            w.spawn((Pos(0.0, 0.0), Vel(1.0, 0.5), Health(1.0)));
+        } else {
+            w.spawn((Pos(0.0, 0.0),));
+        }
+    }
+    w
+}
+
+#[inline(never)]
+pub fn three(mut w: hecs::World, hits: usize, reps: usize) -> (f64, f64) {
+    for (p, v, h) in &mut w.query::<(&mut Pos, &Vel, &Health)>() {
+        p.0 += v.0;
+        p.1 += v.1 + h.0 * 0.5;
+    }
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for (p, v, h) in &mut w.query::<(&mut Pos, &Vel, &Health)>() {
+                    p.0 += v.0;
+                    p.1 += v.1 + h.0 * 0.5;
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    for (p, v, h) in w.query::<(&Pos, &Vel, &Health)>().iter() {
+        ck += p.0 as f64 + v.0 as f64 + h.0 as f64;
+    }
+    (update_ns, ck)
+}
+
+pub fn run_three(reps: usize) -> Report {
+    let hits = THREE_HITS;
+    let (build_ns, w) = time_ns(|| build_three(WORLD, hits));
+    let (update_ns, checksum) = three(w, hits, reps);
+    Report {
+        framework: "hecs 0.11",
+        scenario: "three-components",
+        build_ns,
+        update_ns,
+        visited: hits as f64,
+        checksum,
+    }
+}

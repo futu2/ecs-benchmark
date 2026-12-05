@@ -69,6 +69,9 @@ pub const RA_WORLD: usize = 100_000;
 
 pub const HIT_PCTS: &[usize] = &[1, 10, 50, 90, 100];
 
+/// Entities visited by `three-components`: the same 10% as the dense case.
+pub const THREE_HITS: usize = WORLD / 10;
+
 pub const SHAPES: &[&str] = &["f32x2", "f32x4", "f32x8"];
 
 pub fn hit_count(pct: usize) -> usize {

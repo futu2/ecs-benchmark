@@ -410,3 +410,57 @@ pub fn run_scale(n: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------- three components
+
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct Health(pub f32);
+
+fn build_three(n: usize, hits: usize) -> shipyard::World {
+    use shipyard::*;
+    let mut world = World::new();
+    for i in 0..n {
+        if i < hits {
+            world.add_entity((Pos(0.0, 0.0), Vel(1.0, 0.5), Health(1.0)));
+        } else {
+            world.add_entity((Pos(0.0, 0.0),));
+        }
+    }
+    world
+}
+
+#[inline(never)]
+pub fn three(w: shipyard::World, hits: usize, reps: usize) -> (f64, f64) {
+    use shipyard::*;
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                w.run(|mut pos: ViewMut<Pos>, vel: View<Vel>, health: View<Health>| {
+                    (&mut pos, &vel, &health).iter().for_each(|(p, v, h)| {
+                        p.0 += v.0;
+                        p.1 += v.1 + h.0 * 0.5;
+                    });
+                });
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    w.run(|pos: View<Pos>| pos.iter().for_each(|p| ck += p.0 as f64));
+    let _ = hits;
+    (update_ns, ck)
+}
+
+pub fn run_three(reps: usize) -> Report {
+    let hits = THREE_HITS;
+    let (build_ns, w) = time_ns(|| build_three(WORLD, hits));
+    let (update_ns, checksum) = three(w, hits, reps);
+    Report {
+        framework: "shipyard 0.11",
+        scenario: "three-components",
+        build_ns,
+        update_ns,
+        visited: hits as f64,
+        checksum,
+    }
+}

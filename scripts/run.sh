@@ -55,7 +55,7 @@ HS_BIN=hs/build
 APECS_BIN=hs/build-apecs
 
 rust_frameworks="baseline hecs bevy shipyard specs legion flecs"
-scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000 scale-4000000 scale-16000000 scale-32000000 scale-64000000"
+scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 three-components random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000 scale-4000000 scale-16000000 scale-32000000 scale-64000000"
 
 {
   echo "framework|scenario|build_ns|update_ns|ns_per_visited|checksum"
@@ -118,6 +118,14 @@ parse_hs() {
 
     # sparse-N  0.374 ns/visited  (hits=1000, checksum=11)
     /^  sparse-[0-9]+ +[0-9.]+ ns\/visited/ {
+      name = $1
+      t = $2
+      ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
+      printf "%s|%s|0|0|%s|%s\n", fw, name, t, ck
+      next
+    }
+    # three-components  0.765 ns/visited  (hits=1000, checksum=...)
+    /^  three-components +[0-9.]+ ns\/visited/ {
       name = $1
       t = $2
       ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
@@ -214,13 +222,13 @@ run_hs_group() {
 if [ "$which_side" = "all" ] || [ "$which_side" = "hs" ]; then
   echo "== olmecs =="
   run_hs_group "olmecs" "$HS_BIN" \
-    SparseBench ShapesBench WorldBench RandomBench LifecycleBench ScaleBench
+    SparseBench ShapesBench ThreeBench WorldBench RandomBench LifecycleBench ScaleBench
 fi
 
 if [ "$which_side" = "all" ] || [ "$which_side" = "apecs" ]; then
   echo "== apecs =="
   run_hs_group "apecs 0.10.1" "$APECS_BIN" \
-    SparseBench ShapesBench WorldBench RandomBench LifecycleBench ScaleBench
+    SparseBench ShapesBench ThreeBench WorldBench RandomBench LifecycleBench ScaleBench
   # apecs' Map store stops at 1 M entities (see hs/apecs/ScaleBench.hs), so the
   # larger scale points are honestly absent rather than measured in a different
   # configuration. Fill them in as n/a -- but only if the drivers actually ran,

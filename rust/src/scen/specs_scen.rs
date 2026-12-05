@@ -465,3 +465,78 @@ pub fn run_scale(n: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------- three components
+
+pub struct Health(pub f32);
+impl Component for Health { type Storage = VecStorage<Health>; }
+
+pub struct Sys3;
+impl<'a> System<'a> for Sys3 {
+    type SystemData = (ReadStorage<'a, Vel>, WriteStorage<'a, Pos>, ReadStorage<'a, Health>);
+    fn run(&mut self, (vel, mut pos, health): Self::SystemData) {
+        (&mut pos, &vel, &health).join().for_each(|(p, v, h)| {
+            p.0 += v.0;
+            p.1 += v.1 + h.0 * 0.5;
+        });
+    }
+}
+
+fn build_three(n: usize, hits: usize) -> World {
+    let mut w = World::new();
+    w.register::<Pos>();
+    w.register::<Vel>();
+    w.register::<Health>();
+    let ents: Vec<Entity> = w.entities().create_iter().take(n).collect();
+    let mut positions = w.write_storage::<Pos>();
+    let mut velocities = w.write_storage::<Vel>();
+    let mut healths = w.write_storage::<Health>();
+    for (i, e) in ents.iter().enumerate() {
+        positions.insert(*e, Pos(0.0, 0.0)).unwrap();
+        if i < hits {
+            velocities.insert(*e, Vel(1.0, 0.5)).unwrap();
+            healths.insert(*e, Health(1.0)).unwrap();
+        }
+    }
+    drop(positions);
+    drop(velocities);
+    drop(healths);
+    w
+}
+
+#[inline(never)]
+pub fn three(mut w: World, hits: usize, reps: usize) -> (f64, f64) {
+    let mut d = DispatcherBuilder::new().with(Sys3, "s3", &[]).build();
+    d.setup(&mut w);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                d.dispatch(&w);
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    {
+        let pos = w.read_storage::<Pos>();
+        for p in (&pos).join() {
+            ck += p.0 as f64;
+        }
+    }
+    let _ = hits;
+    (update_ns, ck)
+}
+
+pub fn run_three(reps: usize) -> Report {
+    let hits = THREE_HITS;
+    let (build_ns, w) = time_ns(|| build_three(WORLD, hits));
+    let (update_ns, checksum) = three(w, hits, reps);
+    Report {
+        framework: "specs 0.20",
+        scenario: "three-components",
+        build_ns,
+        update_ns,
+        visited: hits as f64,
+        checksum,
+    }
+}

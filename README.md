@@ -10,9 +10,9 @@ generator with a table around it.
 
 ## The short version
 
-![Geometric mean across the 11 base scenarios](results/charts/overview.svg)
+![Geometric mean across the 12 base scenarios](results/charts/overview.svg)
 
-One number per implementation, averaged over the eleven base scenarios. The
+One number per implementation, averaged over the twelve base scenarios. The
 shape is not "one library wins": **hecs wins most of the bulk rows**, olmecs
 wins `random-access`, and flecs wins the high-hit-rate `sparse-*` rows outright.
 The gap between olmecs and hecs on bulk work is now **1.2–2.7x**, down from the
@@ -31,7 +31,7 @@ apecs now appears in all the charts: its tuned bulk rows are 7–10 ns and its
 
 ![Per-entity cost vs entity count](results/charts/scale.svg)
 
-olmecs goes from 0.991 ns/entity at 1 K to 1.128 at 64 M — **1.14x over five
+olmecs goes from 0.925 ns/entity at 1 K to 1.027 at 64 M — **1.11x over five
 orders of magnitude**. That is the signature of a fixed per-entity instruction
 cost: typed component reads and writes dominate before memory latency does.
 
@@ -75,7 +75,7 @@ not iterating it.
 ![Component width](results/charts/shapes.svg)
 
 olmecs' core `cmap` is a scalar loop, so 8 → 16 → 32-byte components cost
-0.929 → 1.748 → 3.435 ns, roughly linear in field count. There is no `addps` in
+0.915 → 1.736 → 3.315 ns, roughly linear in field count. There is no `addps` in
 this path; the SIMD lanes live in `Olmecs.SimdLanes`, which is not re-exported
 and not benchmarked here. hecs stays slower than that model would predict at
 `f32x8` (1.275) because its query paths vectorise differently per width.

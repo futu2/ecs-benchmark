@@ -275,3 +275,56 @@ pub fn run_scale(n: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------- three components
+
+#[inline(never)]
+pub fn three_loop(
+    mut px: Vec<f32>,
+    mut py: Vec<f32>,
+    vx: &[f32],
+    vy: &[f32],
+    health: &[f32],
+    hits: usize,
+    reps: usize,
+) -> (f64, f64) {
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for i in 0..hits {
+                    px[i] += vx[i];
+                    py[i] += vy[i] + health[i] * 0.5;
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let ck = px[..hits.min(100)].iter().map(|x| *x as f64).sum();
+    (update_ns, ck)
+}
+
+pub fn run_three(reps: usize) -> Report {
+    let hits = THREE_HITS;
+    let (build_ns, (px, py, vx, vy, health)) = time_ns(|| {
+        let px = vec![0.0f32; WORLD];
+        let py = vec![0.0f32; WORLD];
+        let mut vx = vec![0.0f32; WORLD];
+        let mut vy = vec![0.0f32; WORLD];
+        let mut health = vec![0.0f32; WORLD];
+        for i in 0..hits {
+            vx[i] = 1.0;
+            vy[i] = 0.5;
+            health[i] = 1.0;
+        }
+        (px, py, vx, vy, health)
+    });
+    let (update_ns, checksum) = three_loop(px, py, &vx, &vy, &health, hits, reps);
+    Report {
+        framework: "rust baseline",
+        scenario: "three-components",
+        build_ns,
+        update_ns,
+        visited: hits as f64,
+        checksum,
+    }
+}

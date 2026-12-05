@@ -132,41 +132,50 @@ flecs 0.1|scale-4000000|0.0|633906.7|0.3170|250.0
 flecs 0.1|scale-16000000|0.0|5509862.8|0.6887|100.0
 flecs 0.1|scale-32000000|0.0|11758149.2|0.7349|100.0
 flecs 0.1|scale-64000000|n/a|n/a|n/a|n/a
-olmecs|sparse-1|0|0|1.073|100
-olmecs|sparse-10|0|0|0.995|1000
+olmecs|sparse-1|0|0|1.076|100
+olmecs|sparse-10|0|0|0.994|1000
 olmecs|sparse-50|0|0|0.985|5000
-olmecs|sparse-90|0|0|0.984|9000
-olmecs|sparse-100|0|0|0.921|10000
-olmecs|shapes-f32x2|0|0|0.981|[0,0]=1
-olmecs|shapes-f32x4|0|0|1.733|[0,0]=1
-olmecs|shapes-f32x8|0|0|3.322|[0,0]=1
-olmecs|many-archetypes|0|0|0.626|8000.0
-olmecs|random-access|0|0|10.185|4999950000
-olmecs|lifecycle|0|0|26.74|9500
-olmecs|scale-1000|0|0|0.929|warmup
-olmecs|scale-10000|0|0|0.936|warmup
-olmecs|scale-100000|0|0|0.941|warmup
-olmecs|scale-1000000|0|0|0.949|warmup
-olmecs|scale-4000000|0|0|1.065|warmup
-olmecs|scale-16000000|0|0|1.042|warmup
-olmecs|scale-32000000|0|0|1.023|warmup
-olmecs|scale-64000000|0|0|1.035|warmup
-apecs 0.10.1|sparse-1|0|0|10.025|100
-apecs 0.10.1|sparse-10|0|0|7.681|1000
-apecs 0.10.1|sparse-50|0|0|8.063|5000
-apecs 0.10.1|sparse-90|0|0|8.010|9000
-apecs 0.10.1|sparse-100|0|0|7.880|10000
-apecs 0.10.1|shapes-f32x2|0|0|7.109|[0,0]=1
-apecs 0.10.1|shapes-f32x4|0|0|8.896|[0,0]=1
-apecs 0.10.1|shapes-f32x8|0|0|10.064|[0,0]=1
-apecs 0.10.1|many-archetypes|0|0|4.489|8000.0
-apecs 0.10.1|random-access|0|0|1.958|4999950000
-apecs 0.10.1|lifecycle|0|0|30.22|9500
-apecs 0.10.1|scale-1000|0|0|8.699|warmup
-apecs 0.10.1|scale-10000|0|0|7.469|warmup
-apecs 0.10.1|scale-100000|0|0|7.313|warmup
-apecs 0.10.1|scale-1000000|0|0|7.482|warmup
+olmecs|sparse-90|0|0|0.972|9000
+olmecs|sparse-100|0|0|0.917|10000
+olmecs|shapes-f32x2|0|0|0.915|[0,0]=1
+olmecs|shapes-f32x4|0|0|1.736|[0,0]=1
+olmecs|shapes-f32x8|0|0|3.315|[0,0]=1
+olmecs|many-archetypes|0|0|0.625|8000.0
+olmecs|random-access|0|0|10.140|4999950000
+olmecs|lifecycle|0|0|26.51|9500
+olmecs|scale-1000|0|0|0.925|warmup
+olmecs|scale-10000|0|0|0.933|warmup
+olmecs|scale-100000|0|0|0.933|warmup
+olmecs|scale-1000000|0|0|0.934|warmup
+olmecs|scale-4000000|0|0|1.006|warmup
+olmecs|scale-16000000|0|0|1.022|warmup
+olmecs|scale-32000000|0|0|1.021|warmup
+olmecs|scale-64000000|0|0|1.027|warmup
+apecs 0.10.1|sparse-1|0|0|9.989|100
+apecs 0.10.1|sparse-10|0|0|7.677|1000
+apecs 0.10.1|sparse-50|0|0|8.013|5000
+apecs 0.10.1|sparse-90|0|0|8.031|9000
+apecs 0.10.1|sparse-100|0|0|7.873|10000
+apecs 0.10.1|shapes-f32x2|0|0|7.134|[0,0]=1
+apecs 0.10.1|shapes-f32x4|0|0|8.822|[0,0]=1
+apecs 0.10.1|shapes-f32x8|0|0|10.082|[0,0]=1
+apecs 0.10.1|many-archetypes|0|0|4.494|8000.0
+apecs 0.10.1|random-access|0|0|1.957|4999950000
+apecs 0.10.1|lifecycle|0|0|30.29|9500
+apecs 0.10.1|scale-1000|0|0|8.892|warmup
+apecs 0.10.1|scale-10000|0|0|8.337|warmup
+apecs 0.10.1|scale-100000|0|0|8.160|warmup
+apecs 0.10.1|scale-1000000|0|0|8.048|warmup
 apecs 0.10.1|scale-4000000|n/a|n/a|n/a|n/a
 apecs 0.10.1|scale-16000000|n/a|n/a|n/a|n/a
 apecs 0.10.1|scale-32000000|n/a|n/a|n/a|n/a
 apecs 0.10.1|scale-64000000|n/a|n/a|n/a|n/a
+olmecs|three-components|0|0|1.276|1000
+apecs 0.10.1|three-components|0|0|8.295|1000
+legion 0.4|three-components|581914.0|1026.5|1.0265|10002000.0
+specs 0.20|three-components|323544.0|12784.9|12.7849|10000000.0
+flecs 0.1|three-components|5429139.0|1543.6|1.5436|10000000.0
+rust baseline|three-components|64663.0|163.1|0.1631|1000000.0
+bevy_ecs 0.20|three-components|812180.0|1331.6|1.3316|10003000.0
+shipyard 0.11|three-components|608153.0|2602.2|2.6022|10000000.0
+hecs 0.11|three-components|422551.0|764.0|0.7640|10003000.0

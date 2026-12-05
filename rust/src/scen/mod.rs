@@ -26,6 +26,21 @@ pub fn run(framework: &str, scenario: &str) {
 }
 
 fn dispatch(fw: &str, sc: &str, reps: usize) -> Option<Report> {
+    // `three-components` is one workload per framework, but it does not fit the
+    // per-framework `if let` chains below, so it is dispatched once here.
+    if sc == "three-components" {
+        return match fw {
+            "hecs" => Some(hecs_scen::run_three(reps)),
+            "bevy" => Some(bevy_scen::run_three(reps)),
+            "shipyard" => Some(shipyard_scen::run_three(reps)),
+            "specs" => Some(specs_scen::run_three(reps)),
+            "legion" => Some(legion_scen::run_three(reps)),
+            "flecs" => Some(flecs_scen::run_three(reps)),
+            "baseline" => Some(baseline_scen::run_three(reps)),
+            _ => None,
+        };
+    }
+
     let pct = |s: &str| -> Option<usize> { s.strip_prefix("sparse-")?.parse().ok() };
 
     match fw {
