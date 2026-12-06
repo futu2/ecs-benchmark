@@ -332,6 +332,37 @@ was asked for — a binary built before that argument existed ignores it, re-run
 the whole sweep, and makes every size report the same peak, which looks like a
 stable measurement and is not.
 
+
+### Selecting a slice
+
+Every scenario carries tags, so a run can measure one slice without editing any
+list:
+
+```bash
+TAGS=scale ./scripts/run.sh hs        # the size sweep only
+TAGS=build ./scripts/run.sh rust      # spawn, bulk-spawn, structural
+TAGS=hits  ./scripts/run.sh           # the sparse-* series
+ONLY="sparse-10 spawn" ./scripts/run.sh
+```
+
+| scenario | tags |
+|---|---|
+| `sparse-1 … sparse-100` | hits, iteration |
+| `shapes-f32x2/4/8` | shapes, iteration, width |
+| `scale-*` | scale, iteration, size |
+| `three-components`, `multi-query`, `fragmentation` | iteration |
+| `many-archetypes` | iteration, archetypes |
+| `random-access` | random, read |
+| `random-write` | random, write |
+| `structural` | build, structural, mutate |
+| `lifecycle` | iteration, mutate |
+| `spawn`, `bulk-spawn` | build, construct |
+
+A filtered run always **merges**: a full run replaces the table, and a filtered
+one that replaced it would delete every row outside the selection. The Haskell
+families measure their whole family in one process, so a selection keeps the
+requested rows from that run and drops the rest.
+
 ## What is deliberately *not* measured
 
 - **Multi-threading in the single-core table.** Every row of

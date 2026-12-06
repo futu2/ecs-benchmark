@@ -30,6 +30,8 @@ NEW_OUT="$OUT.new"
 ERRLOG=results/errors.log
 PROV=results/runs.log
 PARTIAL=${ALLOW_PARTIAL:-0}
+TAGS=${TAGS:-}
+ONLY=${ONLY:-}
 
 RUST_BIN=rust/target/release/ecs-benchmark
 HS_BIN=hs/build
@@ -38,6 +40,24 @@ CS_BIN=cs/FennecsBench/bin/Release/net10.0/ecs-benchmark-fennecs.dll
 CPP_BIN=cpp/EnttBench/build/entt-benchmark
 
 die() { echo "error: $*" >&2; rm -f "$NEW_OUT"; exit 2; }
+
+# Same selection flags as run.sh: TAGS=scale, ONLY="scale-1000000".
+if [ -n "$TAGS" ] || [ -n "$ONLY" ]; then
+  SEL=$(selected_scenarios | paste -sd' ' -)
+  [ -n "$SEL" ] || die "selection matched no scenario (TAGS='$TAGS' ONLY='$ONLY')"
+  keep_sizes() {
+    local out="" n
+    for n in $1; do case " $SEL " in *" scale-$n "*) out="$out $n" ;; esac; done
+    echo "$out"
+  }
+  scale_sizes=$(keep_sizes "$scale_sizes")
+  hs_scale_sizes=$(keep_sizes "$hs_scale_sizes")
+  apecs_scale_sizes=$(keep_sizes "$apecs_scale_sizes")
+  cpp_scale_sizes=$(keep_sizes "$cpp_scale_sizes")
+  cs_scale_sizes=$(keep_sizes "$cs_scale_sizes")
+  [ -n "$scale_sizes$hs_scale_sizes$apecs_scale_sizes$cpp_scale_sizes$cs_scale_sizes" ] ||
+    die "selection matched no scale size"
+fi
 
 TIME_BIN=${TIME_BIN:-$(command -v time)}
 [ -n "$TIME_BIN" ] || die "no 'time' binary (GNU time is needed for %M)"
@@ -169,11 +189,12 @@ dups=$(cut -d'|' -f1,2 "$NEW_OUT" | sort | uniq -d)
 
 merged="$NEW_OUT.merged"
 if [ "$side" != "all" ] && [ -f "$OUT" ]; then
-  # Keep the sides this run did not measure. Without this a one-side run would
-  # silently delete the other five from the file.
-  labels=$(cut -d'|' -f1 "$NEW_OUT" | sort -u | paste -sd, -)
-  awk -F'|' -v labs="$labels" 'BEGIN{n=split(labs,a,","); for(i=1;i<=n;i++) drop[a[i]]=1}
-    NR==1{next} !($1 in drop)' "$OUT" >"$merged"
+  # Keep every row this run did not measure, keyed by framework|scenario. Keyed
+  # by framework, a one-size run would delete the other seven sizes of the same
+  # framework; keyed by nothing, a one-side run would delete the other sides.
+  awk -F'|' 'NR == FNR { if (FNR == 1) next; drop[$1 "|" $2] = 1; next }
+    !(($1 "|" $2) in drop)' \
+    "$NEW_OUT" "$OUT" >"$merged"
   cat "$NEW_OUT" >>"$merged"
 else
   cp "$NEW_OUT" "$merged"
@@ -192,8 +213,8 @@ rustc_ver=$(rustc --version 2>/dev/null | awk '{print $2}')
 ghc_ver=$(ghc --version 2>/dev/null | awk '{print $NF}')
 gcc_ver=$(gcc -dumpfullversion 2>/dev/null)
 dotnet_ver=$(dotnet --version 2>/dev/null)
-printf '%s side=memory sides="%s" rows=%s load0=%s rustc=%s ghc=%s gcc=%s dotnet=%s\n' \
-  "$(date -Iseconds)" "$side" "$want" "${load:-?}" \
+printf '%s side=memory sides="%s" rows=%s selection="%s" load0=%s rustc=%s ghc=%s gcc=%s dotnet=%s\n' \
+  "$(date -Iseconds)" "$side" "$want" "TAGS='${TAGS:-}' ONLY='${ONLY:-}'" "${load:-?}" \
   "${rustc_ver:-none}" "${ghc_ver:-none}" "${gcc_ver:-none}" "${dotnet_ver:-none}" >>"$PROV"
 
 echo "wrote $OUT ($want rows)"

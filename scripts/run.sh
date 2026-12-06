@@ -55,6 +55,8 @@ ERRLOG=results/errors.log
 PROV=results/runs.log
 PARTIAL=${ALLOW_PARTIAL:-0}
 RECORD_CHECKSUMS=${RECORD_CHECKSUMS:-0}
+TAGS=${TAGS:-}
+ONLY=${ONLY:-}
 
 mkdir -p "$(dirname "$OUT")" results
 
@@ -93,6 +95,36 @@ CPP_BIN=cpp/EnttBench/build/entt-benchmark
 # Scenario names, scale sizes and framework labels live in one place so this
 # harness and run-memory.sh cannot disagree about them.
 . "$root/scripts/lib.sh"
+
+# Selection: TAGS=scale, ONLY="sparse-10 spawn". Unknown names and unknown tags
+# are errors rather than an empty run that looks like a successful one.
+if [ -n "$TAGS" ]; then
+  known=$(all_scenario_tags | paste -sd' ' -)
+  for t in $TAGS; do
+    case " $known " in
+      *" $t "*) ;;
+      *) die "unknown tag '$t'; known: $(echo $known)" ;;
+    esac
+  done
+fi
+if [ -n "$ONLY" ]; then
+  for sc in $ONLY; do
+    case " $scenarios " in
+      *" $sc "*) ;;
+      *) die "unknown scenario '$sc'" ;;
+    esac
+  done
+fi
+if [ -n "$TAGS$ONLY" ]; then
+  scenarios=$(selected_scenarios | paste -sd' ' -)
+  [ -n "$scenarios" ] || die "selection matched no scenario (TAGS='$TAGS' ONLY='$ONLY')"
+  kept_cs=""
+  for sc in $cs_scenarios; do
+    case " $scenarios " in *" $sc "*) kept_cs="$kept_cs $sc" ;; esac
+  done
+  cs_scenarios=$kept_cs
+  echo "selection: $(echo $scenarios | wc -w) scenarios ($(echo $scenarios))"
+fi
 
 # Scenarios these sides legitimately do not measure. Filled with a cause rather
 # than left missing, so a parse failure is still a failure.
@@ -275,8 +307,15 @@ run_hs_group() {
     fi
     fail "missing $dir -- run scripts/build.sh"
   fi
-  local name best_out best_val out parsed s rc
+  local name best_out best_val out parsed s rc wanted sc
   for name in "$@"; do
+    if [ -n "$TAGS$ONLY" ]; then
+      wanted=0
+      for sc in $(hs_bench_scenarios "$name"); do
+        case " $scenarios " in *" $sc "*) wanted=1 ;; esac
+      done
+      [ "$wanted" = 1 ] || continue
+    fi
     # PARTIAL relaxes the whole-side check, not this one: a side whose directory
     # exists but whose drivers do not is not partly measured, it is unbuilt.
     if [ ! -x "$dir/$name" ]; then
@@ -293,6 +332,13 @@ run_hs_group() {
       [ -z "$out" ] && continue
       parsed=$(printf '%s\n' "$out" | parse_hs "$label")
       [ -z "$parsed" ] && continue
+      if [ -n "$TAGS$ONLY" ]; then
+        # These binaries always measure their whole family; a selection keeps
+        # the rows it asked for and drops the rest.
+        parsed=$(printf '%s\n' "$parsed" |
+          awk -F'|' -v sel=" $scenarios " 'index(sel, " " $2 " ") { print }')
+        [ -z "$parsed" ] && continue
+      fi
       # Rank by the sum of the times in this report, so the retained run is a
       # consistently fast one rather than a mix of rows from different runs.
       # A run that lost a row to a parse failure now fails validation below
@@ -445,7 +491,7 @@ dups=$(cut -d'|' -f1,2 "$NEW_OUT" | sort | uniq -d)
 
 rows=$(( $(wc -l <"$NEW_OUT") - 1 ))
 replace=0
-if [ "$which_side" = "all" ] && [ "$PARTIAL" = 0 ]; then
+if [ "$which_side" = "all" ] && [ "$PARTIAL" = 0 ] && [ -z "$TAGS$ONLY" ]; then
   replace=1
 fi
 
@@ -535,8 +581,9 @@ else
 fi
 
 {
-  printf '%s side=%s sides="%s" cpu=%s runs=%s rows=%s load0=%s load1=%s commit=%s olmecs=%s rustc=%s ghc=%s gcc=%s dotnet=%s\n' \
+  printf '%s side=%s sides="%s" cpu=%s runs=%s rows=%s selection="%s" load0=%s load1=%s commit=%s olmecs=%s rustc=%s ghc=%s gcc=%s dotnet=%s\n' \
     "$(date -Iseconds)" "$which_side" "$(echo "$ran_sides" | xargs)" "$CPU" "$RUNS" "$rows" \
+    "$(echo "TAGS='$TAGS' ONLY='$ONLY'" | sed 's/ *$//')" \
     "$load" "$(cut -d' ' -f1 /proc/loadavg)" \
     "$(git rev-parse --short HEAD 2>/dev/null || echo none)" \
     "$(git -C ../olmecs rev-parse --short HEAD 2>/dev/null || echo none)" \

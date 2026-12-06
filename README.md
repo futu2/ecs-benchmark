@@ -123,9 +123,9 @@ and the large ones are the world.
 | olmecs | 49.2 (64 M) |
 | EnTT 4.0 | 52.1 (64 M) |
 | legion 0.4 | 55.3 (64 M) |
-| apecs 0.10.1 | 57.4 (1 M) |
+| apecs 0.10.1 | 57.6 (1 M) |
 | bevy_ecs 0.20 | 73.2 (64 M) |
-| fennecs 0.7.3 | 105.7 (1 M, of which ~47 MiB is the .NET runtime before any entity) |
+| fennecs 0.7.3 | 105.8 (1 M, of which ~47 MiB is the .NET runtime before any entity) |
 | flecs 0.1 | 212.4 (32 M; 64 M dies with SIGSEGV) |
 
 The time ordering does not carry over. olmecs is *flat* in time and *average* in
@@ -304,10 +304,17 @@ single `pos_vel` benchmark says hecs wins; adding `shapes-f32x8` and
 node scripts/plot.js                  # redraw results/charts/*.svg
 
 CPU=6 RUNS=5 ./scripts/run.sh         # override core and repeats
+TAGS=scale ./scripts/run.sh           # only the size sweep (build, hits, ...)
+ONLY="sparse-10 spawn" ./scripts/run.sh   # an explicit list
 ALLOW_PARTIAL=1 ./scripts/run.sh      # skip sides whose binary is not built
 RECORD_CHECKSUMS=1 ./scripts/run.sh   # re-record results/checksums.txt from a run
 ./scripts/record-checksums.sh         # record expectations from a finished table
 ```
+
+A filtered run (`TAGS=`/`ONLY=`) always merges and never replaces: replacing
+would delete every row it did not measure. The Haskell families measure their
+whole family in one process, so a selection keeps the requested rows from that
+run, drops the rest, and skips the drivers that cannot produce any of them.
 
 `run-memory.sh` is separate from the timing harness by design: its rows are a
 single run each and carry no checksum, so they live in `results/memory.txt`
