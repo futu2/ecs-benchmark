@@ -341,11 +341,11 @@ pub fn run_shape(name: &str, reps: usize) -> Option<Report> {
 #[inline(never)]
 pub fn random_access(w: World, ents: &[flecs::Entity], reps: usize) -> (f64, f64) {
     let mut best = f64::INFINITY;
-    let mut ck = 0.0;
     for _ in 0..RUNS {
         let t = std::time::Instant::now();
-        let mut acc = 0.0f32;
         for _ in 0..reps {
+            // f32 and black_box per repetition, like every other Rust column.
+            let mut acc = 0.0f32;
             for &e in ents {
                 // Entity::get returns &T -- it panics rather than returning Option if the
                 // component is absent, so validity is checked first.
@@ -353,11 +353,18 @@ pub fn random_access(w: World, ents: &[flecs::Entity], reps: usize) -> (f64, f64
                     acc += e.get::<OnlyPos>().x;
                 }
             }
+            std::hint::black_box(acc);
         }
         let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
         if ns < best {
             best = ns;
-            ck = acc as f64;
+        }
+    }
+    // Same read-back as the other columns: first 100 visited entities, f64.
+    let mut ck = 0.0;
+    for &e in ents.iter().take(100) {
+        if e.is_valid() {
+            ck += e.get::<OnlyPos>().x as f64;
         }
     }
     (best, ck)
@@ -383,7 +390,9 @@ pub fn run_random(reps: usize) -> Report {
             });
         ents.push(e);
     }
-    let shuffled = lcg_permutation(RA_WORLD, 42);
+    // Same deterministic permutation as every other driver (0x5EED), not a
+    // second access order.
+    let shuffled = lcg_permutation(RA_WORLD, 0x5EED);
     let selected: Vec<flecs::Entity> = shuffled.iter().map(|&i| ents[i]).collect();
     let (update_ns, checksum) = random_access(w, &selected, reps);
     Report {

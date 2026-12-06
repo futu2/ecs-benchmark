@@ -6,14 +6,26 @@ same amount of real work. If a framework cannot express one, it is reported as
 having several scenarios, and quietly simplifying one of them is how the earlier
 versions of this project produced numbers that did not survive scrutiny.
 
-## Two kinds of "n/a"
+## Four kinds of "n/a"
 
-The tables carry two sorts of missing cell, and conflating them makes `n/a`
-uninformative. Both are reported the same way, but they mean different things:
+The tables carry four sorts of missing cell, and conflating them makes `n/a`
+uninformative. They are reported as `n/a` in the numeric columns and carry their
+cause in the checksum column, so a reader never has to guess:
+
+| cell | meaning |
+|---|---|
+| `n/a:api` | the library has no way to express the workload |
+| `n/a:config` | expressible, but only in a configuration this suite does not measure |
+| `n/a:not-measured` | expressible and runnable, deliberately not run (size/time cap) |
+| `n/a:crash` / `n/a:no-output` | the binary ran and failed; see `results/errors.log` |
 
 **API limitation** — the library has no way to express the workload:
 `specs` on `random-access` (no by-id lookup) and `flecs` on `many-archetypes`
 (no one-component filter). Nothing can be done short of adding the API.
+
+**Configuration** — `apecs` on the large `scale-*` points: the cache capacity is
+a type-level constant, so 4 M and above would allocate hundreds of megabytes to
+gigabytes of tag and value arrays. The library can do it; this suite will not.
 
 **Hard cap** — the scenario asks for more entities than the library can
 address: `specs` on `scale-32000000`/`scale-64000000` (hibitset tops out at
@@ -21,6 +33,11 @@ address: `specs` on `scale-32000000`/`scale-64000000` (hibitset tops out at
 (SIGSEGV; 32 M is fine). These are not "not implemented" — they are
 "cannot be done at this size", and the fix is either an upstream change or a
 notation that the point is out of range.
+
+**Crash is not a limitation.** A run that exits non-zero or prints nothing is a
+`n/a:crash`/`n/a:no-output` row, never an `n/a:api` one. `scripts/run.sh` refuses
+to write the table at all if an expected row is missing, so a crashed scenario
+fails the run instead of quietly becoming a capability claim.
 
 ## Reporting
 
@@ -34,7 +51,33 @@ Two phases are reported separately, because they answer different questions:
   memory access and loop quality.
 
 Mixing them (as some ECS benchmarks do) hides the fact that a framework can be
-fast at one and slow at the other.
+fast at one and slow at the other. The Haskell sides report the update phase
+only (`build_ns`/`update_ns` are `0` there) and are marked as such in the table;
+their timing is the `ns/visited` column.
+
+### What the checksum is
+
+Every timed row carries a checksum, read back through the framework's public API
+after the timed loop. It exists so that a loop whose result is discarded cannot
+be optimised away, and so that a run that quietly changed the world is visible.
+
+Three rules make it comparable:
+
+- **Accumulate in `f64`.** A `f32` accumulator over 10^8 additions saturates at
+  2^24 and stops being a checksum of anything; two Rust columns reported
+  `2199023255552` (2^41) for exactly this reason before it was fixed.
+- **Read back a defined set.** The whole visited set where that is cheap, or a
+  fixed prefix (the first 100 visited entities) where it is not — the same
+  choice in every column of a row.
+- **Print it on the timed row.** A checksum printed on its own line can be
+  inherited by the next row; that is how six `shapes-*` cells came to read
+  `[0,0]=1`.
+
+The value is a fingerprint of *(work × repeats)*, not of the work alone: it
+changes if `reps` changes. `results/checksums.txt` records the values from the
+run a table was taken from, and `scripts/run.sh` refuses to write a table when a
+row's checksum differs from the recorded one. Re-record deliberately with
+`RECORD_CHECKSUMS=1`.
 
 ## The scenarios
 
@@ -66,6 +109,12 @@ Several sub-cases, each a different component shape:
 - `shapes-f32x4` — four `f32`, 16 bytes
 - `shapes-f32x8` — eight `f32`, 32 bytes
 - `shapes-f64x2` — two `f64`, 16 bytes
+
+All sub-cases build the same world: 10000 entities with `Position`, of which
+the first 1000 also carry `Velocity`, so the join visits 1000. The visited
+count must not be traded for a smaller world — a 1000-entity world is a tenth of
+the working set and turns the row into a cache measurement. An earlier Haskell
+version did exactly that.
 
 Purpose: how cost grows with component width. A vectorised formulation can move
 several lanes per instruction; a scalar loop pays per field. olmecs' core `cmap`
@@ -162,9 +211,14 @@ Two cells are `n/a` for API reasons, not workload shortcuts:
 ### 10. `spawn` — per-entity construction
 
 10000 entities, each built with `Position(0, 0)` and `Velocity(1 + i, 0.5)`,
-one entity at a time through the framework's own constructor. This is a
-build-only scenario: the build is the operation under test, so it is reported
-in the `update` column (as `lifecycle` reports its cycle there) and
+one entity at a time through the framework's own constructor. **One constructor
+call per entity, covering both components** — `spawn((Pos, Vel))`,
+`newEntity_ (P, V)`, `Spawn().Add(P).Add(V)` is the same single entity builder.
+A column that spawns the position and then inserts the velocity separately is
+measuring its own two-call path, not the constructor every other column calls;
+an earlier olmecs driver did that, and the row is not comparable across it.
+This is a build-only scenario: the build is the operation under test, so it is
+reported in the `update` column (as `lifecycle` reports its cycle there) and
 `ns/visited` is the per-entity construction cost. `rust baseline` is `n/a`
 because it has no entity layer.
 
@@ -225,6 +279,26 @@ which is what a game loop pays. `hecs`' `PreparedQuery` and bevy's cached
 `QueryState` make the amortised cost lower; that difference is recorded in
 `results/RESULTS.md` rather than turned into a table row that only some
 frameworks can express.
+
+### 14. `scale-<n>` — entity-count sweep
+
+`n` entities with `Position`; the first `n / 2` also carry `Velocity`, so the
+same `pos += vel` query visits `n / 2`. Sizes: 1 K, 10 K, 100 K, 1 M, 4 M, 16 M,
+32 M, 64 M. The repeat count is scaled down as `n` grows (`reps ≈ 2×10^8 / n`,
+bounded), so every size does about the same total work instead of the small ones
+finishing before the clock starts and the large ones measuring only cache misses.
+
+The scenario answers one question: where does the per-entity cost leave the
+cache? That makes the working set part of the definition — an earlier Haskell
+version put both components on all `n` entities and divided by `n`, which
+measured a set twice the size of the Rust/C#/C++ columns at every label and put
+the cache transition at a different x position. All columns now build `n`
+entities with `Velocity` on half, and divide by `n / 2`.
+
+Two honest absences: `apecs` stops at 1 M because its cache capacity is a
+type-level constant (`n/a:config`), and `fennecs` stops at 1 M because its
+per-entity spawn path is ~1 µs, so 4 M is ~4 s and ~100 MB per build
+(`n/a:not-measured`). Neither is an API limitation.
 
 ## What is deliberately *not* measured
 
@@ -328,7 +402,9 @@ process per scenario.
 `taskset -c N`. Without it the same binary varies by up to 4x on a shared
 machine. All figures in this suite are pinned and best-of-N.
 
-### Read the checksum back
+### Read the checksum back, and compare it
 
-Every scenario sums a component after timing and prints it. Without that, LLVM
-deletes the loop for benchmarks that do not use their results.
+Every scenario sums a component after timing and prints it on the timed row.
+Without that, LLVM deletes the loop for benchmarks that do not use their results.
+`scripts/run.sh` compares each value against `results/checksums.txt` and refuses
+to write the table on a mismatch; see "What the checksum is" above.

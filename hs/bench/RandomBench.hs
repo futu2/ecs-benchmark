@@ -54,8 +54,11 @@ timeIt act = do
   pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
        * 1e9 / fromIntegral reps / fromIntegral nEntity
 
--- | A deterministic shuffle, identical to the Rust drivers' so both read the
--- same ids in the same order.
+-- | A deterministic shuffle. Same generator and same constants as the Rust
+-- drivers, but a *different bit extraction*: this one uses state >> 21, the Rust
+-- side uses state >> 33. Same distribution and same amount of work, different
+-- ids visited, so checksums are per-side and cannot be compared across
+-- languages (see README, "Comparisons that are not like-for-like").
 shuffle :: Int -> IO (UM.IOVector Int)
 shuffle n = do
   v <- UM.generate n id

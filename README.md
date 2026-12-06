@@ -12,6 +12,16 @@ generator with a table around it.
 
 ![Geometric mean across the 16 iteration scenarios](results/charts/overview.svg)
 
+> **Pending re-measurement (2026-12-06).** The olmecs `spawn`, `shapes-*` and
+> `scale-*` drivers and the apecs `shapes-*`/`scale-*` drivers changed after the
+> committed table was taken: the olmecs spawn row now uses the one-call tuple
+> constructor every other column uses, the shapes rows now build 10000 entities
+> with 1000 visited (not 1000/1000), and the scale rows now put `Velocity` on
+> `n/2` entities and divide by `n/2`. The legion/flecs `random-access` rows also
+> changed their checksum. Those 21 cells are not comparable until the table is
+> re-collected; `results/RESULTS.md` §0.8 lists them. Everything below that uses
+> them is flagged at the paragraph.
+
 One number per implementation, averaged over the sixteen iteration scenarios.
 `spawn` and `bulk-spawn` are build-only, so they are not averaged in — mixing
 per-entity construction with per-query iteration would be a different question.
@@ -48,6 +58,9 @@ those caveats next to the numbers instead of hiding them in a wide table.
 olmecs goes from 0.899 ns/entity at 1 K to 1.009 at 64 M — **1.12x over five
 orders of magnitude**. That is the signature of a fixed per-entity instruction
 cost: typed component reads and writes dominate before memory latency does.
+*(Pre-driver-patch numbers: the current driver puts `Velocity` on `n/2` entities
+and divides by `n/2`, matching the other columns; see `results/RESULTS.md`
+§0.8.)*
 
 The **4 M step** in the chart is `baseline` (1.35x at 4 M, then 2.18x) and hecs
 (1.42x from 4 M to 16 M), not olmecs. 4 M entities × 2 lanes × 4 bytes is 32 MB,
@@ -92,7 +105,9 @@ not iterating it.
 ![Component width](results/charts/shapes.svg)
 
 olmecs' core `cmap` is a scalar loop, so 8 → 16 → 32-byte components cost
-0.901 → 1.727 → 3.314 ns, roughly linear in field count. There is no `addps` in
+0.901 → 1.727 → 3.314 ns, roughly linear in field count. *(Pre-driver-patch
+numbers: the shapes world is now 10000 entities with 1000 visited, the same as
+the other columns; see `results/RESULTS.md` §0.8.)* There is no `addps` in
 this path; the SIMD lanes live in `Olmecs.SimdLanes`, which is not re-exported
 and not benchmarked here. hecs stays slower than that model would predict at
 `f32x8` (1.276) because its query paths vectorise differently per width.
@@ -167,8 +182,16 @@ See [SCENARIOS.md](SCENARIOS.md) for the full definition of each. In short:
 | `scale-<n>` | entity count from 1 K to 64 M |
 
 All are implemented for every framework that can express them. Twenty-two of
-the 286 cells are absent, and they fall into three different classes — worth
-keeping apart, because `n/a` is otherwise uninformative:
+the 286 cells are absent, and each carries its cause in the checksum column
+(`n/a:api`, `n/a:config`, `n/a:not-measured`, `n/a:crash`) instead of a bare
+`n/a`, because the four mean different things:
+
+| cause | meaning | cells |
+|---|---|---|
+| `n/a:api` | the library has no way to express the workload | baseline, specs, flecs, apecs `structural`/`bulk-spawn` |
+| `n/a:config` | expressible, but only in a configuration this suite will not run | apecs 4 M–64 M |
+| `n/a:not-measured` | expressible and runnable, deliberately not run | fennecs 4 M–64 M |
+| `n/a:crash` | the binary ran and died | flecs 64 M |
 
 **Library limitations — the API cannot express the scenario:**
 
@@ -255,7 +278,15 @@ single `pos_vel` benchmark says hecs wins; adding `shapes-f32x8` and
 node scripts/plot.js                  # redraw results/charts/*.svg
 
 CPU=6 RUNS=5 ./scripts/run.sh         # override core and repeats
+ALLOW_PARTIAL=1 ./scripts/run.sh      # skip sides whose binary is not built
+RECORD_CHECKSUMS=1 ./scripts/run.sh   # re-record results/checksums.txt
 ```
+
+A run replaces `results/table.txt` only after every expected row exists and
+every recorded checksum matches. Losing a binary, crashing one scenario, or
+changing a driver therefore leaves the previous table intact and exits non-zero;
+`results/errors.log` records the failing command's stderr, and `results/runs.log`
+records the commit and toolchain that produced each successful run.
 
 Each measurement is a separate process. That is not incidental: a binary
 carrying several scenarios measures about **1.8x slower** than the same scenario
@@ -287,13 +318,18 @@ pressure from other scenarios in the same binary slow the one being measured.
 **3. Best of N, not the mean.** Outliers are normal; the minimum is the closest
 thing to the code's actual cost.
 
-**4. Check the checksum.** A loop whose result is discarded is deleted by the
-optimiser. An earlier version of the `scale` benchmark measured 4096 archetypes
-as *faster* than 1, because the whole query had been folded away. Every scenario
-prints a checksum read back after timing.
+**4. Check the checksum, and compare it.** A loop whose result is discarded is
+deleted by the optimiser. An earlier version of the `scale` benchmark measured
+4096 archetypes as *faster* than 1, because the whole query had been folded
+away. Every timed row prints a checksum read back after timing, and
+`scripts/run.sh` compares it against `results/checksums.txt`: a row that changed
+its checksum is a different experiment, and the run stops rather than write a
+table that mixes the two. Re-record deliberately with `RECORD_CHECKSUMS=1`.
 
-**5. Record the load.** Above ~1.5 the numbers move by tens of percent and the
-ordering can invert. `scripts/run.sh` prints it at the start and end.
+**5. Record the load — and the build.** Above ~1.5 the numbers move by tens of
+percent and the ordering can invert. `scripts/run.sh` appends the load, the
+commit, and the toolchain versions to `results/runs.log`; the table itself is
+not written unless every expected row exists.
 
 ### Three build settings that break everything
 
@@ -363,6 +399,15 @@ opaque new binary blob.
   `scale-*` sizes each get their own world, and the sweep stops at 1 M where the
   next capacity would allocate hundreds of megabytes. A `Map` run would be a
   different engine and is not mixed into the same column.
+- **The Haskell columns have no build/update split.** Their `build_ns` and
+  `update_ns` are `0` in the table; the timing is the `ns/visited` column. The
+  other three toolchains report the two phases separately, so the two columns
+  cannot be compared across languages.
+- **Haskell is timed with a wall clock.** `getCurrentTime` /
+  `utcTimeToPOSIXSeconds`, not a monotonic clock, so an NTP step can corrupt a
+  sample. Rust, C++ and C# use monotonic clocks. A fix is to move all 25
+  Haskell `timeIt` helpers to `GHC.Clock.getMonotonicTimeNSec`; it is mechanical
+  and not yet done.
 
 ## Comparisons that are not like-for-like
 

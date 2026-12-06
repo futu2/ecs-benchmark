@@ -240,12 +240,17 @@ bevy 的 0.86 是**多组重复测量均可复现**的真实现象，不是噪�
 archetype 布局让它比 16 字节的更快命中缓存行边界。这恰好说明这个场景值得测——
 「更宽的组件更慢」不是一条定律。
 
-### 0.4 两个 checksum 与一个分母问题（已修）
+### 0.4 两个 checksum 与一个分母问题（已修；checksum 部分 2026-12-06 二次修正）
 
 **`random-access` 的 legion / flecs checksum 恒为 0.0**：两者把 `OnlyPos` 初始化
 为 `(0.0, 0.0)` 再求和 `p.0`。数值本身「正确」，但 0.0 无法区分「跑了并读到零」
-与「被优化掉了」——而 checksum 的唯一目的就是这个。改为 `(i as f32, 0.0)` 后两者
-都是 `2199023255552`。
+与「被优化掉了」——而 checksum 的唯一目的就是这个。改成非零初始值后，两者都
+报 `2199023255552`。**本版纠正：这个数不是 checksum，是 2^41。** 它们把 f32
+累加器跨 reps 累加 2×10^8 次，超过 2^24 后 `acc += 1.0` 取整到偶数，最终卡在
+2 的幂上；同表其它列报 5 146 807。现在 legion/flecs 与其它 Rust 列一致：每个 rep
+用 f32 累加并 `black_box`，循环结束后在**前 100 个被访问实体**上以 f64 读回，所以
+六列应得到同一个值（`results/checksums.txt` 会校验它）。旧表里那两格是产物，
+不是测量。
 
 **`many-archetypes` 的 baseline 分母不同**：旧 baseline 用 8 个各 8000 元素的缓冲、
 `visited = 64000`；框架是 8000 实体、`visited = 8000`。用
@@ -253,10 +258,10 @@ archetype 布局让它比 16 字节的更快命中缓存行边界。这恰好说
 单位放在同一行比较。** 改为 8 个各 1000 元素后，所有行反推值都是 7999–8001。
 
 **`parse_hs` 曾把 olmecs 的 checksum 硬编码为 0**：现在把真实值取出来——
-`shapes-*` 取 `after 2000: 2000` 读回值、`random-access` 取 `checksum 4999950000`、
-`many-archetypes` 取 `checksum: pos[0] = 2002.0`（该行在计时行**之后**打印，
-所以改在 awk 的 `END` 块输出）。`scale-*` 本来就不打印 checksum，
-用 warm-up 断言代替，标 `warmup` 而不是编造一个 0。
+`random-access` 取 `checksum 4999950000`、`many-archetypes` 取
+`checksum: pos[0] = 2002.0`（该行在计时行**之后**打印，所以改在 awk 的 `END` 块输
+出）。`shapes-*` 与 `scale-*` 过去靠跨行继承（`[0,0]=1`、`warmup`）；本版让两条
+驱动在计时行里直接打印 `(checksum=…)`，解析器只认同一行的值，那条跨行状态被删除。
 
 ### 0.5 四个缺口，两类性质
 
@@ -339,6 +344,48 @@ id 不同，所以 checksum 不能跨侧比较；olmecs 与 apecs 彼此一致�
 `fragmentation` 测的是**每帧拿一次 query** 的自然路径；hecs 的 `PreparedQuery`
 与 bevy 的 `QueryState` 缓存能把这行再压低，但 olmecs/apecs/specs 没有对应的
 “预编译查询”对象，做成表行只会是半列 `n/a`，所以差异放在 §4 说明。
+
+### 0.8 驱动补丁（2026-12-06 晚）：表未重采，21 行作废
+
+这一轮改了三类驱动。**`results/table.txt` 没有重新采集**——本轮只做了驱动改动
+与 harness 校验，没有在这台机器上跑完整采集（环境要求见 README“Requirements”），
+所以下面这些行**与当前代码不对应**，重跑之前不要引用：
+
+| 框架 | 行 | 改了什么 |
+|---|---|---|
+| olmecs | `spawn` | 改为元组 `spawn (Position, Velocity)` + 循环外一次 `runSystem`；旧驱动是 per-entity 两次调用（`spawn` 然后 `insertC`），与其它列的一次构造不可比 |
+| olmecs | `shapes-f32x2/4/8` | 世界从 1000 实体（全部带两个组件）改为 10000 实体、前 1000 带 `Velocity`，即 Rust/C#/C++ 的同一世界；除数改为 visited=1000 |
+| olmecs | `scale-1000 … scale-64000000` | 前 n/2 带 `Velocity`，除 n/2（此前全部带两个组件、除 n，工作集是别的列的两倍） |
+| apecs 0.10.1 | `shapes-f32x2/4/8` | 同上；缓存容量按新的组件数改为 16384（Position）/ 1024（Velocity） |
+| apecs 0.10.1 | `scale-1000 … scale-1000000` | 同上 |
+| legion 0.4 / flecs 0.1 | `random-access` | f32 跨 rep 累加改为每 rep 一次 f32 + `black_box`，读回前 100 个访问实体、f64（见 §0.4）；种子从 `42` 统一为 `0x5EED`，与其它 Rust 列同一个排列 |
+
+**`spawn` 的三种写法实测（2026-12-06，core 6 pinned，load 0.33–0.44，各三次，
+进程内 best-of-5）**：
+
+| 写法 | ns/entity |
+|---|---|
+| A：`spawn (P, V)`，一次 `runSystem`（新驱动） | 64.8 / 65.0 / 70.9 |
+| B：`spawn (P)` + `insertC V`，一次 `runSystem` | 64.9 / 65.1 / 66.3 |
+| C：`spawn (P)` + `insertC V`，每实体一次 `runSystem`（旧驱动） | 60.4 / 61.2 / 61.2 |
+
+三者相差在 5% 以内，属于本仓库自己写明的噪声带（README“How to measure”：
+同一二进制换布局可达 2×）。**结论是可比性，不是速度**：旧驱动比其它列多一次
+API 调用、每次调用还多进一次 `System`，所以换成 A。旧表里的 54.808 今天在这台
+机器上复现不出来（A/B/C 都在 61–71），说明那行还叠了机器状态差异；重采时要
+整表同窗口采。
+
+**顺带修掉的 harness 问题**（详见 `scripts/run.sh` 注释与 `SCENARIOS.md`）：
+
+- 表只在**每一行都存在**且**每个已记录的 checksum 都对上**之后才写入；
+  缺二进制、崩一个场景、checksum 变化都会让本次运行非零退出，旧表原样保留。
+- `n/a` 带上原因（`api` / `config` / `not-measured` / `crash` / `no-output`），
+  崩溃不再伪装成「库不支持」。
+- checksum 一律在计时行内打印；`parse_hs` 的跨行状态（`ck_shape`、`warmup`）删除。
+- `results/checksums.txt` 记录上一次可信采集的值；`RECORD_CHECKSUMS=1` 重录。
+  本轮未改动的行沿用 2026-12-06 表里的值；**上面作废的 21 行没有记录**，
+  重采后用 `RECORD_CHECKSUMS=1` 补齐。
+- 每次成功运行把 commit、工具链版本、CPU/RUNS、load 追加到 `results/runs.log`。
 
 ## 1. 十八个基础场景
 

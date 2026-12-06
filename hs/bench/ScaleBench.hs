@@ -5,12 +5,14 @@
 
 -- | Entity-count scaling on the game-facing API.
 --
--- The old version called 'Olmecs.SimdLanes.joinSimdN' on a raw 'ArchN'. This
--- one builds a 'World' with 'newWorld', spawns @n@ entities, and times the
--- 'cmap' join a user would write. Same sweep, same per-entity normalisation.
+-- @n@ entities, of which the first @n / 2@ carry a velocity; the query visits
+-- @n / 2@. An earlier version put both components on all @n@ entities and
+-- divided by @n@, so every size measured a working set twice the size of the
+-- Rust, C# and C++ columns at the same label. The curve was flat either way,
+-- but it was not the same experiment; @SCENARIOS.md@ now states the convention.
 module Main (main) where
 
-import Control.Monad (forM_, replicateM)
+import Control.Monad (replicateM)
 import qualified Data.Time.Clock as Clock
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import GHC.Generics (Generic)
@@ -29,30 +31,43 @@ nRuns = 5
 repsFor :: Int -> Int
 repsFor n = max 20 (min 2000 (200_000_000 `div` max 1 n))
 
+-- | @n@ is the number of entities visited, not the number in the world.
 timeIt :: Int -> Int -> IO () -> IO Double
-timeIt n reps act = do
+timeIt visited reps act = do
   t0 <- Clock.getCurrentTime
   let loop !i | i >= reps = pure ()
                | otherwise = act >> loop (i + 1)
   loop 0
   t1 <- Clock.getCurrentTime
   pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral n
+       * 1e9 / fromIntegral reps / fromIntegral visited
 
 runOne :: Int -> IO Double
 runOne n = do
-  let reps = repsFor n
+  let half = n `div` 2
+      reps = repsFor n
   w <- DW.newWorld @World n n
-  forM_ [0 .. n - 1] $ \_ ->
-    DW.runSystem (DW.spawn (Position 0 0, Velocity 1 0.5)) w
+  let go !i
+        | i >= n = pure ()
+        | otherwise = do
+            if i < half
+              then DW.spawn (Position 0 0, Velocity 1 0.5)
+              else DW.spawn (Position 0 0)
+            go (i + 1)
+  DW.runSystem (go 0) w
   let act = DW.runSystem
               (DW.cmap (\(Velocity vx vy, Position px py) ->
                           Position (px + vx) (py + vy))) w
-  -- warm up, and verify the join actually ran
+  -- warm up, and verify the join actually ran on the visited prefix
   act
   p0 <- DW.runSystem (DW.getC (DW.Entity 0)) w
   if p0 == Position 1 0.5 then pure () else error "scale: warm-up join did nothing"
-  ts <- replicateM nRuns (timeIt n reps act)
+  ts <- replicateM nRuns (timeIt half reps act)
+  -- read back the whole visited set after timing: a broken join cannot look fast
+  ck <- DW.runSystem
+          (DW.cfold (\acc (Position x _) -> acc + realToFrac x) (0 :: Double)) w
+  printf "  %-10d %12.3f %10d  (checksum=%.0f)\n"
+    n (minimum ts :: Double) reps (ck :: Double)
   pure (minimum ts)
 
 main :: IO ()
@@ -60,11 +75,7 @@ main = do
   putStrLn "olmecs game API, position += velocity, per-entity cost across sizes:"
   putStrLn ""
   printf "  %-10s %12s %10s\n" "entities" "ns/entity" "reps"
-  mapM_
-    ( \n -> do
-        t <- runOne n
-        printf "  %-10d %12.3f %10d\n" n (t :: Double) (repsFor n)
-    )
+  mapM_ runOne
     [1000, 10_000, 100_000, 1_000_000, 4_000_000, 16_000_000, 32_000_000, 64_000_000]
   putStrLn ""
   putStrLn "  A rising line at the largest sizes means the working set has left"

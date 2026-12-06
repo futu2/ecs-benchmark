@@ -18,6 +18,11 @@
 -- a million-tag scan per query, which is a property of the chosen capacity,
 -- not of apecs at that entity count.
 --
+-- Each world holds @n@ entities of which the first @n / 2@ carry a velocity,
+-- so the query visits @n / 2@. An earlier version put both components on all
+-- @n@ entities and divided by @n@, which measured a working set twice the size
+-- of the Rust and C# columns at the same label.
+--
 -- The sweep still stops at 1 M: going further would mean allocating
 -- hundreds of megabytes to gigabytes of cache in this process, and the
 -- interesting apecs result is the flat per-entity cost once the cache fits.
@@ -26,7 +31,7 @@
 module Main (main) where
 
 import Apecs
-import Control.Monad (replicateM, replicateM_)
+import Control.Monad (forM_, replicateM)
 import Data.Proxy (Proxy (..))
 import qualified Data.Time.Clock as Clock
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
@@ -128,49 +133,71 @@ class ScaleWorld w where
   spawnScale :: w -> Int -> IO ()
   stepScale :: w -> IO ()
   checkScale :: w -> IO ()
+  checksumScale :: w -> IO Double
 
 instance ScaleWorld World1K where
   initScale = initWorld1K
-  spawnScale w n = runSystem (replicateM_ n (newEntity_ (P1K (0, 0), V1K (1, 0.5)))) w
+  spawnScale w n = runSystem (forM_ [0 .. n - 1] $ \i ->
+    if i < n `div` 2
+      then newEntity_ (P1K (0, 0), V1K (1, 0.5))
+      else newEntity_ (P1K (0, 0))) w
   stepScale w = runSystem (cmap (\(V1K (vx, vy), P1K (px, py)) -> P1K (px + vx, py + vy))) w
   checkScale w = do
     p0 <- runSystem (get (Entity 0)) w
     if p0 == P1K (1, 0.5) then pure () else error "scale: warm-up join did nothing"
+  checksumScale w = runSystem (cfold (\acc (P1K (x, _)) -> acc + realToFrac x) (0 :: Double)) w
 
 instance ScaleWorld World10K where
   initScale = initWorld10K
-  spawnScale w n = runSystem (replicateM_ n (newEntity_ (P10K (0, 0), V10K (1, 0.5)))) w
+  spawnScale w n = runSystem (forM_ [0 .. n - 1] $ \i ->
+    if i < n `div` 2
+      then newEntity_ (P10K (0, 0), V10K (1, 0.5))
+      else newEntity_ (P10K (0, 0))) w
   stepScale w = runSystem (cmap (\(V10K (vx, vy), P10K (px, py)) -> P10K (px + vx, py + vy))) w
   checkScale w = do
     p0 <- runSystem (get (Entity 0)) w
     if p0 == P10K (1, 0.5) then pure () else error "scale: warm-up join did nothing"
+  checksumScale w = runSystem (cfold (\acc (P10K (x, _)) -> acc + realToFrac x) (0 :: Double)) w
 
 instance ScaleWorld World100K where
   initScale = initWorld100K
-  spawnScale w n = runSystem (replicateM_ n (newEntity_ (P100K (0, 0), V100K (1, 0.5)))) w
+  spawnScale w n = runSystem (forM_ [0 .. n - 1] $ \i ->
+    if i < n `div` 2
+      then newEntity_ (P100K (0, 0), V100K (1, 0.5))
+      else newEntity_ (P100K (0, 0))) w
   stepScale w = runSystem (cmap (\(V100K (vx, vy), P100K (px, py)) -> P100K (px + vx, py + vy))) w
   checkScale w = do
     p0 <- runSystem (get (Entity 0)) w
     if p0 == P100K (1, 0.5) then pure () else error "scale: warm-up join did nothing"
+  checksumScale w = runSystem (cfold (\acc (P100K (x, _)) -> acc + realToFrac x) (0 :: Double)) w
 
 instance ScaleWorld World1M where
   initScale = initWorld1M
-  spawnScale w n = runSystem (replicateM_ n (newEntity_ (P1M (0, 0), V1M (1, 0.5)))) w
+  spawnScale w n = runSystem (forM_ [0 .. n - 1] $ \i ->
+    if i < n `div` 2
+      then newEntity_ (P1M (0, 0), V1M (1, 0.5))
+      else newEntity_ (P1M (0, 0))) w
   stepScale w = runSystem (cmap (\(V1M (vx, vy), P1M (px, py)) -> P1M (px + vx, py + vy))) w
   checkScale w = do
     p0 <- runSystem (get (Entity 0)) w
     if p0 == P1M (1, 0.5) then pure () else error "scale: warm-up join did nothing"
+  checksumScale w = runSystem (cfold (\acc (P1M (x, _)) -> acc + realToFrac x) (0 :: Double)) w
 
 runOne :: forall w. ScaleWorld w => Proxy w -> Int -> IO ()
 runOne _ n = do
   let reps = repsFor n
+      half = n `div` 2
   w <- initScale @w
   spawnScale w n
   let act = stepScale w
   act
   checkScale w
-  ts <- replicateM nRuns (timeIt n reps act)
-  printf "  %-10d %12.3f %10d\n" n (minimum ts :: Double) reps
+  ts <- replicateM nRuns (timeIt half reps act)
+  -- read back the whole visited set after timing: a join that visits the wrong
+  -- prefix cannot look fast.
+  ck <- checksumScale w
+  printf "  %-10d %12.3f %10d  (checksum=%.0f)\n"
+    n (minimum ts :: Double) reps (ck :: Double)
 
 main :: IO ()
 main = do

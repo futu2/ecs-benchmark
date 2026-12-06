@@ -5,10 +5,16 @@
 #   ./scripts/run.sh rust            # Rust frameworks only
 #   ./scripts/run.sh hs              # olmecs only
 #   ./scripts/run.sh apecs           # apecs only
+#   ALLOW_PARTIAL=1 ./scripts/run.sh # skip sides whose binary is missing
+#   RECORD_CHECKSUMS=1 ./scripts/run.sh   # re-record results/checksums.txt
 #   RUNS=5 CPU=6 ./scripts/run.sh    # override repeats / core
 #
 # A partial run merges into results/table.txt: rows for the frameworks it did
-# not run are kept. A full run rewrites the table.
+# not run are kept. A full run rewrites the table -- but only after every
+# expected row exists and every recorded checksum matches. A run that loses its
+# binaries, crashes a scenario, or changes a checksum leaves the table alone and
+# exits non-zero; it never writes a header-only or half-measured table over one
+# that was measured.
 #
 # Measurement protocol, each point of which cost real debugging to find:
 #
@@ -16,42 +22,67 @@
 #      slower than the same scenario alone.
 #   2. CPU pinned with taskset. Unpinned the same binary varies up to 4x.
 #   3. Best of N, not mean. Outliers are the norm on a shared machine.
-#   4. The checksum is printed and checked. A loop whose result is discarded is
-#      deleted by the optimiser, and then all you are timing is the harness.
-#   5. Machine load is recorded. Above ~1.5 the numbers are not comparable.
+#   4. The checksum is printed, compared against results/checksums.txt, and a
+#      mismatch fails the run. A loop whose result is discarded is deleted by
+#      the optimiser, and then all you are timing is the harness.
+#   5. Machine load is recorded, in results/runs.log next to the commit and the
+#      toolchain versions. Above ~1.5 the numbers are not comparable.
+#
+# `n/a` cells carry their cause in the checksum column, because "not
+# implemented", "crashed" and "not measured here" are different facts:
+#
+#   n/a:api            the library cannot express the scenario
+#   n/a:config         measured with a configuration this suite does not run
+#   n/a:not-measured   expressible, deliberately not run (size/time cap)
+#   n/a:crash          the binary exited non-zero (see results/errors.log)
+#   n/a:no-output      the binary exited 0 but printed no row
 set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 export DOTNET_CLI_HOME=${DOTNET_CLI_HOME:-$root/.dotnet}
 export NUGET_PACKAGES=${NUGET_PACKAGES:-$root/.nuget}
+# Numeric parsing, `printf` decimals and `cut` must not follow the user's locale.
+export LC_ALL=C
 
 which_side=${1:-all}
 CPU=${CPU:-6}
 RUNS=${RUNS:-5}
 OUT=${OUT:-results/table.txt}
 NEW_OUT="$OUT.new"
+CHECKSUMS=${CHECKSUMS:-results/checksums.txt}
+ERRLOG=results/errors.log
+PROV=results/runs.log
+PARTIAL=${ALLOW_PARTIAL:-0}
+RECORD_CHECKSUMS=${RECORD_CHECKSUMS:-0}
 
-mkdir -p results
+mkdir -p "$(dirname "$OUT")" results
+
+# Fail rather than emit a table of `n/a`: a CPU that taskset cannot bind used
+# to turn every cell into n/a with exit code 0.
+die() {
+  echo "error: $*" >&2
+  rm -f "$NEW_OUT"
+  exit 2
+}
+command -v taskset >/dev/null 2>&1 || die "taskset not found (util-linux)"
+taskset -c "$CPU" true 2>/dev/null || die "cannot pin to CPU '$CPU' on this machine (nproc=$(nproc))"
+case "$RUNS" in
+  *[!0-9]* | '') die "RUNS must be a positive integer, got '$RUNS'" ;;
+esac
+[ "$RUNS" -ge 1 ] || die "RUNS must be >= 1"
 
 load=$(cut -d' ' -f1 /proc/loadavg)
 echo "load at start: $load"
 
-# Collects `best of RUNS` for one command, prints the winning line.
-best_of() {
-  local best="" t bestt=""
-  for _ in $(seq "$RUNS"); do
-    out=$(taskset -c "$CPU" "$@" 2>/dev/null) || continue
-    [ -z "$out" ] && continue
-    t=$(echo "$out" | cut -d'|' -f5)
-    if [ -z "$bestt" ] || awk -v a="$t" -v b="$bestt" 'BEGIN{exit !(a<b)}'; then
-      bestt="$t"; best="$out"
-    fi
-  done
-  # Always six fields, even for an unimplemented scenario, so the output is a
-  # table rather than a table with holes in it.
-  if [ -z "$best" ]; then echo "|n/a|n/a|n/a|n/a"; else echo "$best"; fi
-}
+rustc_ver=$(rustc --version 2>/dev/null | awk '{print $2}')
+ghc_ver=$(ghc --version 2>/dev/null | awk '{print $NF}')
+gcc_ver=$(gcc -dumpfullversion 2>/dev/null)
+dotnet_ver=$(dotnet --version 2>/dev/null)
+rustc_ver=${rustc_ver:-none}
+ghc_ver=${ghc_ver:-none}
+gcc_ver=${gcc_ver:-none}
+dotnet_ver=${dotnet_ver:-none}
 
 RUST_BIN=rust/target/release/ecs-benchmark
 HS_BIN=hs/build
@@ -63,173 +94,178 @@ rust_frameworks="baseline hecs bevy shipyard specs legion flecs"
 cs_scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 three-components multi-query structural spawn bulk-spawn random-write fragmentation random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000"
 scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 three-components multi-query structural spawn bulk-spawn random-write fragmentation random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000 scale-4000000 scale-16000000 scale-32000000 scale-64000000"
 
-{
-  echo "framework|scenario|build_ns|update_ns|ns_per_visited|checksum"
-} > "$NEW_OUT"
+# Scenarios these sides legitimately do not measure. Filled with a cause rather
+# than left missing, so a parse failure is still a failure.
+apecs_na="structural bulk-spawn scale-4000000 scale-16000000 scale-32000000 scale-64000000"
+cs_na="scale-4000000 scale-16000000 scale-32000000 scale-64000000"
 
-if [ "$which_side" = "all" ] || [ "$which_side" = "rust" ]; then
-  if [ ! -x "$RUST_BIN" ]; then
-    echo "missing $RUST_BIN -- run scripts/build.sh rust" >&2
-  else
-    # The `n/a` rows are built here rather than by the binary, so they need the
-    # same framework label the binary would have printed. Without this the table
-    # carries both `specs 0.20` and `specs`, and the same for flecs.
-    label_for() {
-      case "$1" in
-        baseline) echo "rust baseline" ;;
-        hecs)     echo "hecs 0.11" ;;
-        bevy)     echo "bevy_ecs 0.20" ;;
-        shipyard) echo "shipyard 0.11" ;;
-        specs)    echo "specs 0.20" ;;
-        legion)   echo "legion 0.4" ;;
-        flecs)    echo "flecs 0.1" ;;
-        *)        echo "$1" ;;
+label_for() {
+  case "$1" in
+    baseline) echo "rust baseline" ;;
+    hecs) echo "hecs 0.11" ;;
+    bevy) echo "bevy_ecs 0.20" ;;
+    shipyard) echo "shipyard 0.11" ;;
+    specs) echo "specs 0.20" ;;
+    legion) echo "legion 0.4" ;;
+    flecs) echo "flecs 0.1" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+na_cause() {
+  local label=$1 sc=$2
+  case "$label" in
+    "apecs 0.10.1")
+      case "$sc" in
+        structural | bulk-spawn) echo "api" ;;
+        scale-*) echo "config" ;;
+        *) echo "api" ;;
       esac
-    }
-    for fw in $rust_frameworks; do
-      for sc in $scenarios; do
-        line=$(best_of "$RUST_BIN" "$fw" "$sc")
-        # best_of returns an empty tail for an unimplemented pair; build a
-        # complete row here, where the framework and scenario names are known.
-        case "$line" in
-          \|n/a*) line="$(label_for "$fw")|$sc|n/a|n/a|n/a|n/a" ;;
-        esac
-        echo "$line" >> "$NEW_OUT"
-        printf '  %-22s %-18s %s\n' "$fw" "$sc" "$(echo "$line" | cut -d'|' -f5)"
+      ;;
+    "fennecs 0.7.3")
+      case "$sc" in
+        scale-*) echo "not-measured" ;;
+        *) echo "api" ;;
+      esac
+      ;;
+    *) echo "api" ;;
+  esac
+}
+
+# The complete set of rows a side must produce, measured or n/a.
+expected_keys() {
+  local side=$1 fw sc
+  case "$side" in
+    rust)
+      for fw in $rust_frameworks; do
+        for sc in $scenarios; do echo "$(label_for "$fw")|$sc"; done
       done
-    done
+      ;;
+    hs)
+      for sc in $scenarios; do echo "olmecs|$sc"; done
+      ;;
+    apecs)
+      for sc in $scenarios; do echo "apecs 0.10.1|$sc"; done
+      ;;
+    cpp)
+      for sc in $scenarios; do echo "EnTT 4.0|$sc"; done
+      ;;
+    cs)
+      for sc in $scenarios; do echo "fennecs 0.7.3|$sc"; done
+      ;;
+  esac
+}
+
+# Abort without touching $OUT.
+fail() {
+  echo "error: $*" >&2
+  echo "       $OUT was not modified." >&2
+  rm -f "$NEW_OUT"
+  exit 2
+}
+
+# Set by best_of when it has to emit an n/a tail.
+BEST_CAUSE=""
+# Collects `best of RUNS` for one command. On success the raw six-field row is
+# printed. On failure the tail `|n/a|n/a|n/a|n/a:<cause>` is printed, so the
+# caller can prefix the framework and scenario and still get six fields.
+best_of() {
+  local best="" bestt="" t rc out
+  BEST_CAUSE="crash"
+  for _ in $(seq "$RUNS"); do
+    out=$(taskset -c "$CPU" "$@" 2>>"$ERRLOG")
+    rc=$?
+    if [ -z "$out" ]; then
+      if [ "$rc" -eq 0 ]; then
+        BEST_CAUSE="no-output"
+      elif [ "$rc" -eq 3 ]; then
+        BEST_CAUSE="api"
+      else
+        BEST_CAUSE="crash(rc=$rc)"
+      fi
+      continue
+    fi
+    t=$(printf '%s\n' "$out" | head -n 1 | cut -d'|' -f5)
+    if [ -z "$bestt" ] || awk -v a="$t" -v b="$bestt" 'BEGIN{exit !(a<b)}'; then
+      bestt="$t"
+      best="$out"
+    fi
+  done
+  if [ -z "$best" ]; then
+    printf '|n/a|n/a|n/a|n/a:%s' "$BEST_CAUSE"
+  else
+    printf '%s' "$best"
   fi
-fi
+}
+
+has_failed_row() {
+  case "$1" in \|n/a*) return 0 ;; (*) return 1 ;; esac
+}
 
 # ---------------------------------------------------------------------------
 # The Haskell benchmarks print a human-readable report, not one line per
-# scenario, and several of them cover a whole family in one run (SparseBench
-# prints sparse-1 through sparse-100). So they are run once per binary and
-# parsed into the same six columns the Rust side emits.
-#
-# Parsing rather than adding a --machine flag to six programs: one place to
-# change when a report is reworded, and the humans keep the readable output.
-# The apecs drivers print the same report, so the same parser serves both.
+# scenario, and several cover a whole family in one run. They are parsed into
+# the same six columns. Every timed row carries its checksum on the same line
+# ("(checksum=VALUE)"), so no rule can pick up a checksum left over from the
+# previous row -- that is what produced the `[0,0]=1` cells in the older table.
 parse_hs() {
   local fw=$1
   awk -v fw="$fw" '
-    # ---- checksums that live on their own line, before the timing line.
-    # RandomBench: "  checksum 4999950000 (expect 4999950000)"
-    /^  checksum [0-9]+/ { ck_rand = $2; next }
-    # WorldBench:  "  checksum: pos[0] = 2002.0"
-    /^  checksum: pos\[0\] = / { ck_many = $NF; next }
-    # ShapesBench: "  f32x2    after 1 join: ... ; after 2000: 2000"
-    #   the read-back value is the last field; it validates the shape run.
-    /^  f32x[0-9]+ +after 1 join:/ { ck_shape = $NF; next }
+    # The value inside "(checksum=...)", or the whole line if absent.
+    function ckv() {
+      c = $0
+      if (c ~ /checksum=/) { sub(/.*checksum=/, "", c); sub(/\).*/, "", c) } else { c = "n/a" }
+      return c
+    }
+    function row(name, t, ck) {
+      printf "%s|%s|0|0|%s|%s\n", fw, name, t, ck
+    }
 
-    # sparse-N  0.374 ns/visited  (hits=1000, checksum=11)
-    /^  sparse-[0-9]+ +[0-9.]+ ns\/visited/ {
-      name = $1
-      t = $2
-      ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
-      printf "%s|%s|0|0|%s|%s\n", fw, name, t, ck
-      next
-    }
-    # three-components  0.765 ns/visited  (hits=1000, checksum=...)
-    /^  three-components +[0-9.]+ ns\/visited/ {
-      name = $1
-      t = $2
-      ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
-      printf "%s|%s|0|0|%s|%s\n", fw, name, t, ck
-      next
-    }
-    # multi-query  0.54 ns/visited  (visits=40000, checksum=...)
-    /^  multi-query +[0-9.]+ ns\/visited/ {
-      name = $1
-      t = $2
-      ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
-      printf "%s|%s|0|0|%s|%s\n", fw, name, t, ck
-      next
-    }
-    # structural  49.6 ns/entity/cycle  (hits=1000, checksum=1000)
-    /^  structural +[0-9.]+ ns\/entity\/cycle/ {
-      name = $1
-      t = $2
-      ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
-      printf "%s|%s|0|0|%s|%s\n", fw, name, t, ck
-      next
-    }
-    # spawn  33.1 ns/entity  (hits=10000, checksum=10000)
-    #
-    # spawn and bulk-spawn are build-only: the build is the operation under
-    # test, so it is reported in the update column like `lifecycle`. The
-    # Haskell side prints n/a for bulk-spawn, because neither olmecs nor apecs
-    # has a batch spawn API above the per-entity constructor.
-    /^  spawn +[0-9.]+ ns\/entity/ {
-      ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
-      printf "%s|spawn|0|0|%s|%s\n", fw, $2, ck
-      next
-    }
-    /^  bulk-spawn n\/a/ {
-      printf "%s|bulk-spawn|n/a|n/a|n/a|n/a\n", fw
-      next
-    }
-    # random-write  21.6 ns/lookup  (checksum=...)
-    /^  random-write +[0-9.]+ ns\/lookup/ {
-      ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
-      printf "%s|random-write|0|0|%s|%s\n", fw, $2, ck
-      next
-    }
-    # fragmentation  9.1 ns/entity  (hits=5000, checksum=...)
-    /^  fragmentation +[0-9.]+ ns\/entity/ {
-      ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
-      printf "%s|fragmentation|0|0|%s|%s\n", fw, $2, ck
-      next
-    }
-    # f32xN     0.127 ns/visited   -- checksum comes from the read-back line
-    /^  f32x[0-9]+ +[0-9.]+ ns\/visited/ {
-      ck = (ck_shape == "" ? "n/a" : ck_shape)
-      printf "%s|shapes-%s|0|0|%s|%s\n", fw, $1, $2, ck
-      next
-    }
-    # getC via runSystem   5.595 ns/lookup
-    #
-    # The label was "getComponent" when this benchmark called the store
-    # directly. It now goes through the world/System interface, because the
-    # raw-store number was not comparable to the reference rows: it skipped
-    # the world, the system monad and the entity handle.
+    # RandomBench prints the shared read-back on its own line, before the timing
+    # lines: "  checksum 4999950000 (expect 4999950000)".
+    /^  checksum [0-9]+/ { ck_rand = $2; next }
+    # WorldBench: "  checksum: pos[0] = 2002.0".
+    /^  checksum: pos\[0\] = / { ck_many = $NF; next }
+
+    /^  sparse-[0-9]+ +[0-9.]+ ns\/visited/ { row($1, $2, ckv()); next }
+    /^  three-components +[0-9.]+ ns\/visited/ { row($1, $2, ckv()); next }
+    /^  multi-query +[0-9.]+ ns\/visited/ { row($1, $2, ckv()); next }
+    /^  structural +[0-9.]+ ns\/entity\/cycle/ { row($1, $2, ckv()); next }
+    /^  spawn +[0-9.]+ ns\/entity/ { row("spawn", $2, ckv()); next }
+    /^  bulk-spawn n\/a/ { row("bulk-spawn", "n/a", "n/a:api"); next }
+    /^  random-write +[0-9.]+ ns\/lookup/ { row("random-write", $2, ckv()); next }
+    /^  fragmentation +[0-9.]+ ns\/entity/ { row("fragmentation", $2, ckv()); next }
+    /^  f32x[0-9]+ +[0-9.]+ ns\/visited/ { row("shapes-" $1, $2, ckv()); next }
+
+    # The random-access row is labelled with the operation it runs.
     /^  getC via runSystem +[0-9.]+ ns\/lookup/ {
       ck = (ck_rand == "" ? "n/a" : ck_rand)
       for (i = 2; i <= NF; i++) if ($i == "ns/lookup") val = $(i - 1)
-      printf "%s|random-access|0|0|%s|%s\n", fw, val, ck
+      row("random-access", val, ck)
       next
     }
-    # lifecycle:   8.20 ns/entity/cycle  (ck=9500)
     /^  lifecycle: +[0-9.]+ ns\/entity\/cycle/ {
-      ck = $0; sub(/.*ck=/, "", ck); sub(/\).*/, "", ck)
-      printf "%s|lifecycle|0|0|%s|%s\n", fw, $2, ck
+      c = $0; sub(/.*ck=/, "", c); sub(/\).*/, "", c)
+      row("lifecycle", $2, c)
       next
     }
-    # The "random-access-batch" and "lifecycle-batch" rows are gone: both
-    # were measured through the raw store API (getManyInto on bare unboxed
-    # vectors, insertMany on a bare SparseSet), which is the layer the user
-    # does not write against and which cannot be expressed once components
-    # are Generic. The per-entity rows above are the comparable ones.
-    #
-    # cmapV laneAdd ...  0.187 ns/visited  -- the old many-archetypes
-    # number, measured on a store-level kernel. WorldBench now uses the
-    # game API and labels the operation it ran; match that label.
+
+    # ScaleBench: "  1000   0.899   2000  (checksum=...)". The first field is
+    # the entity count, which is also the scenario suffix.
+    /^  [0-9]+ +[0-9.]+ +[0-9]+ +\(checksum=/ {
+      row("scale-" $1, $2, ckv())
+      next
+    }
+
+    # WorldBench labels the operation it ran; the row it feeds is many-archetypes.
     /^  cmap one component / {
       for (i = 2; i <= NF; i++) if ($i == "ns/visited") many = $(i - 1)
-      next
-    }
-    #   1000              0.130       2000   -- ScaleBench, entities ns/entity reps
-    # ScaleBench prints no checksum: it asserts on a warm-up join instead
-    # ("first position = 1.0" and a non-zero-lane check), so the honest
-    # marker here is `warmup` rather than a fabricated 0.
-    /^  [0-9]+ +[0-9.]+ +[0-9]+$/ {
-      printf "%s|scale-%s|0|0|%s|warmup\n", fw, $1, $2
       next
     }
     END {
       if (many != "") {
         ck = (ck_many == "" ? "n/a" : ck_many)
-        printf "%s|many-archetypes|0|0|%s|%s\n", fw, many, ck
+        row("many-archetypes", many, ck)
       }
     }
   '
@@ -241,67 +277,137 @@ run_hs_group() {
   local label=$1 dir=$2
   shift 2
   if [ ! -d "$dir" ]; then
-    echo "missing $dir -- run scripts/build.sh" >&2
-    return
+    if [ "$PARTIAL" = 1 ]; then
+      echo "skipping $label: missing $dir" >&2
+      return
+    fi
+    fail "missing $dir -- run scripts/build.sh"
   fi
-  local name best_out best_val out parsed s
+  local name best_out best_val out parsed s rc
   for name in "$@"; do
-    [ -x "$dir/$name" ] || continue
+    # PARTIAL relaxes the whole-side check, not this one: a side whose directory
+    # exists but whose drivers do not is not partly measured, it is unbuilt.
+    if [ ! -x "$dir/$name" ]; then
+      fail "missing $dir/$name -- run scripts/build.sh"
+    fi
     best_out=""
     best_val=999999
     for _ in $(seq "$RUNS"); do
-      out=$(taskset -c "$CPU" "$dir/$name" 2>/dev/null) || continue
+      # Parse stdout even on a non-zero exit: a driver that prints its rows and
+      # then fails one argument has still measured those rows.
+      out=$(taskset -c "$CPU" "$dir/$name" 2>>"$ERRLOG")
+      rc=$?
+      [ "$rc" -ne 0 ] && echo "# $name exited $rc" >>"$ERRLOG"
       [ -z "$out" ] && continue
       parsed=$(printf '%s\n' "$out" | parse_hs "$label")
       [ -z "$parsed" ] && continue
-      # rank by the sum of the times in this report, so the retained run is
-      # a consistently fast one rather than a mix of rows from different runs
+      # Rank by the sum of the times in this report, so the retained run is a
+      # consistently fast one rather than a mix of rows from different runs.
+      # A run that lost a row to a parse failure now fails validation below
+      # instead of winning this comparison.
       s=$(printf '%s\n' "$parsed" | awk -F'|' '{t+=$5} END{printf "%.6f", t}')
       if awk -v a="$s" -v b="$best_val" 'BEGIN{exit !(a<b)}'; then
-        best_val="$s"; best_out="$parsed"
+        best_val="$s"
+        best_out="$parsed"
       fi
     done
     if [ -n "$best_out" ]; then
-      printf '%s\n' "$best_out" >> "$NEW_OUT"
+      printf '%s\n' "$best_out" >>"$NEW_OUT"
       printf '%s\n' "$best_out" | sed 's/^/  /'
     fi
   done
 }
 
+# Record a row that a side legitimately does not measure.
+na_row() {
+  local label=$1 sc=$2
+  printf '%s|%s|n/a|n/a|n/a|n/a:%s\n' "$label" "$sc" "$(na_cause "$label" "$sc")" >>"$NEW_OUT"
+}
+
+ran_sides=""
+
+printf '\n# %s side=%s cpu=%s runs=%s\n' "$(date -Iseconds)" "$which_side" "$CPU" "$RUNS" >>"$ERRLOG"
+
+{
+  echo "framework|scenario|build_ns|update_ns|ns_per_visited|checksum"
+} >"$NEW_OUT"
+
+if [ "$which_side" = "all" ] || [ "$which_side" = "rust" ]; then
+  if [ ! -x "$RUST_BIN" ]; then
+    if [ "$PARTIAL" = 1 ]; then
+      echo "skipping rust: missing $RUST_BIN" >&2
+    else
+      fail "missing $RUST_BIN -- run scripts/build.sh rust"
+    fi
+  else
+    echo "== Rust =="
+    for fw in $rust_frameworks; do
+      for sc in $scenarios; do
+        line=$(best_of "$RUST_BIN" "$fw" "$sc")
+        if has_failed_row "$line"; then
+          line="$(label_for "$fw")|$sc$line"
+        fi
+        echo "$line" >>"$NEW_OUT"
+        printf '  %-22s %-18s %s\n' "$fw" "$sc" "$(echo "$line" | cut -d'|' -f5)"
+      done
+    done
+    ran_sides="$ran_sides rust"
+  fi
+fi
+
 if [ "$which_side" = "all" ] || [ "$which_side" = "hs" ]; then
   echo "== olmecs =="
-  run_hs_group "olmecs" "$HS_BIN" \
-    SparseBench ShapesBench ThreeBench MultiBench StructuralBench SpawnBench RandomWriteBench FragmentationBench WorldBench RandomBench LifecycleBench ScaleBench
+  if [ -d "$HS_BIN" ]; then
+    run_hs_group "olmecs" "$HS_BIN" \
+      SparseBench ShapesBench ThreeBench MultiBench StructuralBench SpawnBench \
+      RandomWriteBench FragmentationBench WorldBench RandomBench LifecycleBench ScaleBench
+    [ -d "$HS_BIN" ] && ran_sides="$ran_sides hs"
+  else
+    if [ "$PARTIAL" = 1 ]; then
+      echo "skipping olmecs: missing $HS_BIN" >&2
+    else
+      fail "missing $HS_BIN -- run scripts/build.sh hs"
+    fi
+  fi
 fi
 
 if [ "$which_side" = "all" ] || [ "$which_side" = "apecs" ]; then
   echo "== apecs =="
-  run_hs_group "apecs 0.10.1" "$APECS_BIN" \
-    SparseBench ShapesBench ThreeBench MultiBench StructuralBench SpawnBench RandomWriteBench FragmentationBench WorldBench RandomBench LifecycleBench ScaleBench
-  # apecs' Map store stops at 1 M entities (see hs/apecs/ScaleBench.hs), so the
-  # larger scale points are honestly absent rather than measured in a different
-  # configuration. Fill them in as n/a -- but only if the drivers actually ran,
-  # so a missing build does not masquerade as eight measured absences.
   if [ -d "$APECS_BIN" ]; then
-    for sc in $scenarios; do
-      grep -q "^apecs 0.10.1|$sc|" "$NEW_OUT" \
-        || echo "apecs 0.10.1|$sc|n/a|n/a|n/a|n/a" >> "$NEW_OUT"
+    run_hs_group "apecs 0.10.1" "$APECS_BIN" \
+      SparseBench ShapesBench ThreeBench MultiBench SpawnBench \
+      RandomWriteBench FragmentationBench WorldBench RandomBench LifecycleBench ScaleBench
+    for sc in $apecs_na; do
+      grep -q "^apecs 0.10.1|$sc|" "$NEW_OUT" || na_row "apecs 0.10.1" "$sc"
     done
+    ran_sides="$ran_sides apecs"
+  else
+    if [ "$PARTIAL" = 1 ]; then
+      echo "skipping apecs: missing $APECS_BIN" >&2
+    else
+      fail "missing $APECS_BIN -- run scripts/build.sh apecs"
+    fi
   fi
 fi
-
 
 if [ "$which_side" = "all" ] || [ "$which_side" = "cpp" ]; then
   echo "== EnTT =="
   if [ -x "$CPP_BIN" ]; then
     for sc in $scenarios; do
       line=$(best_of "$CPP_BIN" "$sc")
-      case "$line" in \|n/a*) line="EnTT 4.0|$sc|n/a|n/a|n/a|n/a" ;; esac
-      echo "$line" >> "$NEW_OUT"
-      printf "  %-22s %s\n" "$sc" "$(echo "$line" | cut -d"|" -f5)"
+      if has_failed_row "$line"; then
+        line="EnTT 4.0|$sc$line"
+      fi
+      echo "$line" >>"$NEW_OUT"
+      printf '  %-22s %s\n' "$sc" "$(echo "$line" | cut -d'|' -f5)"
     done
+    ran_sides="$ran_sides cpp"
   else
-    echo "missing $CPP_BIN -- run scripts/build.sh cpp" >&2
+    if [ "$PARTIAL" = 1 ]; then
+      echo "skipping EnTT: missing $CPP_BIN" >&2
+    else
+      fail "missing $CPP_BIN -- run scripts/build.sh cpp"
+    fi
   fi
 fi
 
@@ -310,29 +416,111 @@ if [ "$which_side" = "all" ] || [ "$which_side" = "cs" ]; then
   if [ -f "$CS_BIN" ]; then
     for sc in $cs_scenarios; do
       line=$(best_of dotnet "$CS_BIN" "$sc")
-      case "$line" in \|n/a*) line="fennecs 0.7.3|$sc|n/a|n/a|n/a|n/a" ;; esac
-      echo "$line" >> "$NEW_OUT"
-      printf "  %-22s %s\n" "$sc" "$(echo "$line" | cut -d"|" -f5)"
+      if has_failed_row "$line"; then
+        line="fennecs 0.7.3|$sc$line"
+      fi
+      echo "$line" >>"$NEW_OUT"
+      printf '  %-22s %s\n' "$sc" "$(echo "$line" | cut -d'|' -f5)"
     done
-    # fennecs is capped at 1 M in the driver: its per-entity spawn path costs
-    # ~1 us, so 4 M+ is hours and GBs; report the honest n/a instead.
-    for sc in $scenarios; do
-      grep -q "^fennecs 0.7.3|$sc|" "$NEW_OUT" \
-        || echo "fennecs 0.7.3|$sc|n/a|n/a|n/a|n/a" >> "$NEW_OUT"
+    for sc in $cs_na; do
+      grep -q "^fennecs 0.7.3|$sc|" "$NEW_OUT" || na_row "fennecs 0.7.3" "$sc"
     done
+    ran_sides="$ran_sides cs"
   else
-    echo "missing $CS_BIN -- run scripts/build.sh cs" >&2
+    if [ "$PARTIAL" = 1 ]; then
+      echo "skipping fennecs: missing $CS_BIN" >&2
+    else
+      fail "missing $CS_BIN -- run scripts/build.sh cs"
+    fi
   fi
 fi
 
+[ -n "$ran_sides" ] || fail "nothing ran (side '$which_side'); check the build"
+
+# ---------------------------------------------------------------------------
+# Validate before anyone sees the table.
+# ---------------------------------------------------------------------------
+
+# Every expected key of every side that ran must be present, once.
+for side in $ran_sides; do
+  while IFS= read -r key; do
+    grep -qF "$key|" "$NEW_OUT" || fail "missing row $key (a parse failure or a crashed run)"
+  done < <(expected_keys "$side")
+done
+
+dups=$(cut -d'|' -f1,2 "$NEW_OUT" | sort | uniq -d)
+[ -z "$dups" ] || fail "duplicate rows: $(echo "$dups" | tr '\n' ' ')"
+
+rows=$(( $(wc -l <"$NEW_OUT") - 1 ))
+replace=0
+if [ "$which_side" = "all" ] && [ "$PARTIAL" = 0 ]; then
+  replace=1
+fi
+
+# The row count is derived from the expected keys, never hardcoded: adding a
+# scenario must not silently change what a valid full run looks like.
+expected_total=0
+for side in $ran_sides; do
+  n=$(expected_keys "$side" | wc -l)
+  expected_total=$((expected_total + n))
+done
+[ "$rows" -eq "$expected_total" ] ||
+  fail "expected $expected_total rows for sides [$ran_sides], got $rows"
+
+# A checksum that changed means the driver, the harness knobs or the compiler
+# changed. Either way the old table and the new run are not the same experiment,
+# so the run stops. Recording is explicit: RECORD_CHECKSUMS=1.
+if [ "$RECORD_CHECKSUMS" = 1 ]; then
+  {
+    echo "# framework|scenario|checksum -- recorded by scripts/run.sh at $(date -Iseconds)."
+    echo "# Re-record only from a run you trust: this is what future runs are compared against."
+    awk -F'|' 'NR > 1 && $6 ~ /^[0-9]/ { print $1 "|" $2 "|" $6 }' "$NEW_OUT"
+    # Keep expectations for rows this run did not produce.
+    [ -f "$CHECKSUMS" ] && awk -F'|' '$1 !~ /^#/ && NF == 3 { print }' "$CHECKSUMS"
+  } | awk -F'|' '
+      /^#/ { print; next }
+      NF == 3 {
+        key = $1 "|" $2
+        if (!(key in seen)) { seen[key] = 1; store[key] = $0 }
+      }
+      END {
+        for (k in store) print store[k]
+      }
+    ' | sort -u >"$CHECKSUMS.tmp" && mv "$CHECKSUMS.tmp" "$CHECKSUMS"
+  echo "recorded checksums in $CHECKSUMS"
+elif [ -f "$CHECKSUMS" ]; then
+  if ! awk -F'|' '
+      NR == FNR {
+        if ($0 ~ /^#/ || NF < 3) next
+        expected[$1 "|" $2] = $3
+        next
+      }
+      $1 == "framework" { next }
+      {
+        key = $1 "|" $2
+        if (!(key in expected)) next
+        ck = $6
+        if (ck ~ /^n\/a/) next
+        if ((ck + 0) != (expected[key] + 0)) {
+          printf "checksum mismatch %s: recorded %s, run produced %s\n", key, expected[key], ck > "/dev/stderr"
+          bad = 1
+        }
+      }
+      END { exit bad }
+    ' "$CHECKSUMS" "$NEW_OUT"; then
+    fail "checksums changed; re-measure deliberately and use RECORD_CHECKSUMS=1 (see $CHECKSUMS)"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # Merge a partial run into the existing table, keyed by framework|scenario, so
 # running one side does not discard the rows measured by another. A full run
-# (side=all) replaces the file.
-if [ "$which_side" = "all" ] || [ ! -s "$OUT" ]; then
+# replaces the file.
+if [ "$replace" = 1 ]; then
   mv "$NEW_OUT" "$OUT"
 else
   awk -F'|' '
-    NR==FNR {
+    NR == FNR {
       if (FNR == 1) next
       key = $1 "|" $2
       row[key] = $0
@@ -350,12 +538,22 @@ else
         if (key in row) print row[key]
       }
     }
-  ' "$NEW_OUT" "$OUT" > "$OUT.tmp" && mv "$OUT.tmp" "$OUT"
+  ' "$NEW_OUT" "$OUT" >"$OUT.tmp" && mv "$OUT.tmp" "$OUT" || fail "merge failed"
   rm -f "$NEW_OUT"
 fi
 
+{
+  printf '%s side=%s sides="%s" cpu=%s runs=%s rows=%s load0=%s load1=%s commit=%s olmecs=%s rustc=%s ghc=%s gcc=%s dotnet=%s\n' \
+    "$(date -Iseconds)" "$which_side" "$(echo "$ran_sides" | xargs)" "$CPU" "$RUNS" "$rows" \
+    "$load" "$(cut -d' ' -f1 /proc/loadavg)" \
+    "$(git rev-parse --short HEAD 2>/dev/null || echo none)" \
+    "$(git -C ../olmecs rev-parse --short HEAD 2>/dev/null || echo none)" \
+    "$rustc_ver" "$ghc_ver" "$gcc_ver" "$dotnet_ver"
+} >>"$PROV"
+
 echo
-echo "wrote $OUT"
+echo "wrote $OUT ($rows rows)"
+echo "provenance appended to $PROV"
 echo "load at end: $(cut -d' ' -f1 /proc/loadavg)"
 echo
 echo "NOTE: compare only rows taken at similar load. Above ~1.5 the numbers move"

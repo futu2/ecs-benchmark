@@ -231,11 +231,13 @@ pub fn run_shape(name: &str, reps: usize) -> Report {
 #[inline(never)]
 pub fn random_access(w: World, ents: &[Entity], reps: usize) -> (f64, f64) {
     let mut best = f64::INFINITY;
-    let mut ck = 0.0;
     for _ in 0..RUNS {
         let t = std::time::Instant::now();
-        let mut acc = 0.0f32;
         for _ in 0..reps {
+            // f32 and black_box per repetition, like every other Rust column.
+            // An f32 accumulator carried across reps saturates at 2^24 and the
+            // checksum stops being a checksum of anything.
+            let mut acc = 0.0f32;
             for &e in ents {
                 if let Ok(entry) = w.entry_ref(e) {
                     if let Ok(p) = entry.get_component::<OnlyPos>() {
@@ -243,11 +245,21 @@ pub fn random_access(w: World, ents: &[Entity], reps: usize) -> (f64, f64) {
                     }
                 }
             }
+            std::hint::black_box(acc);
         }
         let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
         if ns < best {
             best = ns;
-            ck = acc as f64;
+        }
+    }
+    // The same read-back as the other columns: the first 100 entities in the
+    // visited order, in f64, so the value is comparable across the Rust side.
+    let mut ck = 0.0;
+    for &e in ents.iter().take(100) {
+        if let Ok(entry) = w.entry_ref(e) {
+            if let Ok(p) = entry.get_component::<OnlyPos>() {
+                ck += p.0 as f64;
+            }
         }
     }
     (best, ck)
@@ -265,7 +277,10 @@ pub fn run_random(reps: usize) -> Report {
     // back from the insert rather than needing an iteration pass. legion 0.4 has
     // no `iter_entities` on `World` to fall back on.
     let ents: Vec<Entity> = w.extend(data).to_vec();
-    let shuffled = lcg_permutation(RA_WORLD, 42);
+    // Same deterministic permutation as every other driver (0x5EED), not a
+    // second access order: the scenario's point is the order, so it must not
+    // differ between columns.
+    let shuffled = lcg_permutation(RA_WORLD, 0x5EED);
     let selected: Vec<Entity> = shuffled.iter().map(|&i| ents[i]).collect();
     let (update_ns, checksum) = random_access(w, &selected, reps);
     Report {

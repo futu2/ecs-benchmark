@@ -36,16 +36,19 @@ timeIt act = do
   t1 <- Clock.getCurrentTime
   pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0) * 1e9
 
+-- | @n@ entities, each with a position and a velocity, through the game API a
+-- user writes: one tuple spawn covers both components in one call. An earlier
+-- version spawned the position and inserted the velocity separately, inside a
+-- per-entity 'runSystem' -- two constructor paths per entity where every other
+-- column calls one. That measured the overhead of the split, not the cost of
+-- the constructor, so the row was not comparable.
 build :: IO World
 build = do
   w <- DW.newWorld @World (nEntity * 2) nEntity
-  forM_ [0 .. nEntity - 1] $ \i ->
-    DW.runSystem
-      ( do
-          e <- DW.spawn (Position 0 0)
-          DW.insertC e (Velocity (1 + fromIntegral i) 0.5)
-      )
-      w
+  DW.runSystem
+    ( forM_ [0 .. nEntity - 1] $ \i ->
+        DW.spawn (Position 0 0, Velocity (1 + fromIntegral i) 0.5) )
+    w
   pure w
 
 main :: IO ()

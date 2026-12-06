@@ -18,8 +18,10 @@
 -- entities (the next power of two), so the cache never spills to the backing
 -- map during the measured loop.
 --
--- The shuffled order and the entity-id table are identical to the olmecs and
--- Rust drivers, so all three read the same ids in the same order.
+-- The shuffled order and the entity-id table are identical to the olmecs
+-- driver, so the two Haskell columns read the same ids in the same order. The
+-- Rust drivers extract different bits from the same generator, so their
+-- checksums are not comparable across languages.
 module Main (main) where
 
 import Apecs
