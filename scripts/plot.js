@@ -67,14 +67,30 @@ const COLOR = {
 
 function loadTable(file) {
   const grid = {};
+  let rows = 0;
+  let skipped = 0;
   for (const line of fs.readFileSync(file, "utf8").split("\n")) {
     if (!line || line.startsWith("framework|")) continue;
+    rows++;
     const [fw, sc, , , npv] = line.split("|");
-    if (npv === "n/a") continue;
+    if (npv === "n/a" || (npv || "").startsWith("n/a:")) {
+      skipped++;
+      continue;
+    }
     const v = Number(npv);
-    if (!Number.isFinite(v)) continue;
+    if (!Number.isFinite(v) || v <= 0) {
+      // A row whose timing is not a positive number is a bug in the table, not
+      // something to drop silently: that is how a chart gets a gap nobody sees.
+      console.error("plot.js: " + file + ": " + fw + "/" + sc + " has ns_per_visited=" + JSON.stringify(npv));
+      process.exit(1);
+    }
     (grid[fw] = grid[fw] || {})[sc] = v;
   }
+  if (!rows) {
+    console.error("plot.js: " + file + " has no data rows -- run scripts/run.sh first");
+    process.exit(1);
+  }
+  console.error("plot.js: " + rows + " rows, " + skipped + " n/a, " + (rows - skipped) + " plotted");
   return grid;
 }
 
@@ -129,9 +145,14 @@ function polyline(pts, stroke, width = 2, opts = {}) {
 }
 
 // Log-scale helpers.
+//
+// The value is clamped to the axis range. Without the clamp a slower machine or
+// a compiler change pushes a point past lo/hi and the line is drawn outside the
+// plot area, which looks like a rendering bug rather than a measurement.
 const LOG10 = Math.log(10);
+const clampLog = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const logPos = (v, lo, hi, px, span) =>
-  px + ((Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * span;
+  px + ((Math.log10(clampLog(v, lo, hi)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * span;
 
 function decadeTicks(lo, hi) {
   const out = [];
@@ -163,6 +184,18 @@ function legend(items, x, y, opts = {}) {
   return out;
 }
 
+// Refuse to draw a chart that promises a framework it has no row for: a version
+// bump in ORDER that is not applied to the table used to make that framework
+// disappear from every chart, silently.
+function requireRows(label, grid, frameworks) {
+  const missing = frameworks.filter((fw) => !grid[fw] || !Object.keys(grid[fw]).length);
+  if (missing.length) {
+    console.error("plot.js: " + label + " has no plotted rows for: " + missing.join(", "));
+    console.error("plot.js: check that ORDER matches results/table.txt (framework labels carry versions).");
+    process.exit(1);
+  }
+}
+
 // ---------------------------------------------------------------- chart 1
 // Entity-count scaling. The headline finding: a step at 4 M, then flat.
 
@@ -174,6 +207,7 @@ function chartScale(grid, W = 900, H = 540) {
     const v = grid[fw] && grid[fw]["scale-" + n];
     if (v) all.push(v);
   }
+  requireRows("scale.svg", grid, COMPETITORS);
   const lo = 0.08;
   const hi = 12;
 
@@ -181,7 +215,7 @@ function chartScale(grid, W = 900, H = 540) {
   const pw = W - m.l - m.r;
   const ph = H - m.t - m.b;
   const px = (i) => m.l + (i / (xs.length - 1)) * pw;
-  const py = (v) => m.t + ph - ((Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * ph;
+  const py = (v) => m.t + ph - ((Math.log10(clampLog(v, lo, hi)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * ph;
 
   let b = "";
   b += text(20, 26, "Per-entity cost vs entity count", { size: 15, weight: "600" });
@@ -241,6 +275,7 @@ function chartRatios(grid, W = 880, H = 620) {
     "random-access", "lifecycle", "many-archetypes",
   ];
   const others = ORDER.filter((f) => f !== "olmecs");
+  requireRows("ratios.svg", grid, ORDER);
 
   const m = { l: 150, r: 40, t: 74, b: 46 };
   const pw = W - m.l - m.r;
@@ -308,6 +343,7 @@ function chartRatios(grid, W = 880, H = 620) {
 // Hit rate: the query-setup-cost signature.
 
 function chartHitRate(grid, W = 760, H = 500) {
+  requireRows("hit-rate.svg", grid, COMPETITORS);
   const pcts = [1, 10, 50, 90, 100];
   const scs = pcts.map((p) => "sparse-" + p);
   const m = { l: 62, r: 34, t: 104, b: 58 };
@@ -315,7 +351,7 @@ function chartHitRate(grid, W = 760, H = 500) {
   const ph = H - m.t - m.b;
   const lo = 0.1, hi = 200;
   const px = (i) => m.l + (i / (pcts.length - 1)) * pw;
-  const py = (v) => m.t + ph - ((Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * ph;
+  const py = (v) => m.t + ph - ((Math.log10(clampLog(v, lo, hi)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * ph;
 
   let b = "";
   b += text(20, 26, "Cost of the same query at different hit rates", { size: 15, weight: "600" });
@@ -365,12 +401,13 @@ function chartHitRate(grid, W = 760, H = 500) {
 // Component width. The f32x8 colu`mn is where the SIMD story reverses.
 
 function chartShapes(grid, W = 880, H = 450) {
+  requireRows("shapes.svg", grid, COMPETITORS);
   const shapes = ["shapes-f32x2", "shapes-f32x4", "shapes-f32x8"];
   const m = { l: 66, r: 40, t: 66, b: 62 };
   const pw = W - m.l - m.r;
   const ph = H - m.t - m.b;
   const lo = 0.08, hi = 30;
-  const py = (v) => m.t + ph - ((Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * ph;
+  const py = (v) => m.t + ph - ((Math.log10(clampLog(v, lo, hi)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * ph;
 
   const fws = COMPETITORS;
   const groupW = pw / shapes.length;
@@ -424,6 +461,12 @@ function chartOverview(grid, W = 700, H = 380) {
   ];
   const rows = COMPETITORS.map((fw) => {
     const vs = scenarios.map((s) => grid[fw] && grid[fw][s]).filter((v) => v);
+    // No plotted scenarios means the geometric mean of nothing: NaN, which
+    // used to go straight into a rect width.
+    if (!vs.length) {
+      console.error("plot.js: no iteration rows for " + fw + "; cannot draw the overview");
+      process.exit(1);
+    }
     const gm = Math.exp(vs.reduce((a, v) => a + Math.log(v), 0) / vs.length);
     return { fw, gm };
   }).sort((a, b) => a.gm - b.gm);
@@ -470,12 +513,19 @@ function chartOverview(grid, W = 700, H = 380) {
 
 function loadParallel(file) {
   const grid = {};
+  let rows = 0;
   for (const line of fs.readFileSync(file, "utf8").split("\n")) {
     if (!line || line.startsWith("framework|")) continue;
+    rows++;
     const [fw, , n, , , sp] = line.split("|");
     if (!/^[0-9]+$/.test(n)) continue;
-    if (!Number.isFinite(Number(sp))) continue;
-    (grid[fw] = grid[fw] || {})[Number(n)] = Number(sp);
+    const v = Number(sp);
+    if (!Number.isFinite(v)) continue; // an n/a row: no speedup to draw
+    (grid[fw] = grid[fw] || {})[Number(n)] = v;
+  }
+  if (!rows) {
+    console.error("plot.js: " + file + " has no data rows");
+    process.exit(1);
   }
   return grid;
 }
@@ -541,6 +591,8 @@ function main() {
   fs.mkdirSync(OUTDIR, { recursive: true });
   const grid = loadTable(TABLE);
 
+  // Render every chart first, then write: a failure part-way through used to
+  // leave some charts from the new table and some from the old one.
   const charts = {
     "scale.svg": chartScale(grid),
     "ratios.svg": chartRatios(grid),
@@ -551,6 +603,12 @@ function main() {
   };
   if (fs.existsSync(PARALLEL)) {
     charts["parallel.svg"] = chartParallel(loadParallel(PARALLEL));
+  }
+  for (const [name, body] of Object.entries(charts)) {
+    if (/NaN|undefined|Infinity/.test(body)) {
+      console.error(`plot.js: ${name} would contain NaN/undefined/Infinity; nothing written`);
+      process.exit(1);
+    }
   }
   for (const [name, body] of Object.entries(charts)) {
     fs.writeFileSync(path.join(OUTDIR, name), body);
