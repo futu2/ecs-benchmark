@@ -8,3 +8,4 @@
 2026-12-06T16:34:16+08:00 side=apecs sides="apecs" cpu=6 runs=5 rows=26 load0=0.80 load1=0.80 commit=89f0ec7 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404
 2026-12-06T16:38:19+08:00 side=cpp sides="cpp" cpu=6 runs=5 rows=26 load0=0.80 load1=1.00 commit=89f0ec7 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404
 2026-12-06T17:02:02+08:00 side=hs sides="hs" cpu=6 runs=2 rows=26 load0=0.13 load1=0.56 commit=89f0ec7 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404
+2026-12-06T17:20:34+08:00 side=parallel cpu=0-7 runs=5 rows=18 load0=0.15 load1=1.03 commit=bf2a476 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1

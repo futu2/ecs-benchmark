@@ -857,23 +857,23 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
 
 | 框架 | 100 K | 1 M | 4 M |
 |---|---|---|---|
-| olmecs `cmapPar` | 2.32 | 3.97 | 2.94 |
-| bevy_ecs `par_iter` | **4.46** | **7.91** | 1.88 |
-| shipyard `par_iter` | 1.44 | 2.65 | 1.28 |
-| specs `par_join` | 3.57 | 4.74 | **3.74** |
-| legion `par_for_each_mut` | 1.35 | 4.41 | 1.84 |
-| bare `Vec` + rayon | 0.42 | 1.75 | 1.27 |
+| olmecs `cmapPar` | 2.22 | 3.63 | 2.79 |
+| bevy_ecs `par_iter` | **3.78** | **8.79** | 1.90 |
+| shipyard `par_iter` | 1.57 | 2.81 | 1.27 |
+| specs `par_join` | 2.49 | 3.73 | **3.29** |
+| legion `par_for_each_mut` | 1.44 | 4.41 | 1.73 |
+| bare `Vec` + rayon | 0.43 | 1.64 | 1.50 |
 
-- **bevy 1 M 的 7.91x 是真实的并行吞吐**，但 4 M 掉到 1.88x：32 MB 组件工作集
+- **bevy 1 M 的 8.79x 是真实的并行吞吐**，但 4 M 掉到 1.90x：32 MB 组件工作集
   离开 L3，8 个核一起等内存。它的 serial 每 pass 重建 query，parallel 复用
   `QueryState`，speedup 里包含这部分口径差异（见下）。
-- **specs 最稳**（3.57/4.74/3.74），4 M 仍接近 4x；它的 `par_join` 按存储分块，
-  每块的数据局部性好。
-- **olmecs 2.32/3.97/2.94**：`cmapParWith 8` 把 fused loop 切成 8 段；4 M 时同样
+- **specs 跨尺寸最稳**（2.49/3.73/3.29）；100 K 的回落是分块开销，4 M 仍领先
+  （3.29x）。它的 `par_join` 按存储分块，每块的数据局部性好。
+- **olmecs 2.22/3.63/2.79**：`cmapParWith 8` 把 fused loop 切成 8 段；4 M 时同样
   受带宽限制。旧版 olmecs-only 表（100 K 2.9x / 1 M 5.1x / 4 M 2.6x）测的是
   不同 hits 与采集口径，已删除，不与本表混用。
-- **bare floor 在 100 K 是 0.42x**：rayon 的唤醒/分块成本高于 100 K 实体的
-  并行收益；它在 1 M 是 1.75x，4 M 1.27x——floor 本身已在 L3 带宽上，能并行化的
+- **bare floor 在 100 K 是 0.43x**：rayon 的唤醒/分块成本高于 100 K 实体的
+  并行收益；它在 1 M 是 1.64x，4 M 1.50x——floor 本身已在 L3 带宽上，能并行化的
   余量本来就小。这不是 ECS 的错，也不是 rayon 的错，是工作集大小的形状。
 
 三处口径必须记住：
@@ -886,10 +886,10 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
    Rust binding 没暴露 C 的 worker API；apecs、fennecs、EnTT 在锁定版本里没有
    并行迭代 API。
 
-本轮并行套件是一个**独立的 `ecs-benchmark-par` 二进制**，主二进制因此重新编译。
-对单核表做过交替 A/B（旧/新二进制各 best of 5，同一分钟）：hecs +0.1%、
-bevy −0.3%、shipyard +2.5%、baseline +4.4%、specs −6.8%；同一时刻用旧二进制重测，
-与表内数字本身已差 4–15%（机器状态），所以没有重采单核表。
+并行套件是一个**独立的 `ecs-benchmark-par` 二进制**，与单核二进制分开构建。
+2026-12-06 这一轮把并行表也整表重采（`parallel.txt`，同一台机器、`taskset -c 0-7`、
+`RUNS=5`，checksum 与上一版逐行一致）；单核表则在同一天的另一个窗口整表重采
+（见 §0.8）。两者协议不同，不能混读。
 
 ## 附：`nix flake check` 与工具链
 

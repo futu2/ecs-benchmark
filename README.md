@@ -116,18 +116,20 @@ framework; absolute per-pass time is in `results/parallel.txt`.
 
 | framework | 100 K | 1 M | 4 M |
 |---|---|---|---|
-| olmecs `cmapPar` | 2.32 | 3.97 | 2.94 |
-| bevy_ecs `par_iter` | **4.46** | **7.91** | 1.88 |
-| shipyard `par_iter` | 1.44 | 2.65 | 1.28 |
-| specs `par_join` | 3.57 | 4.74 | **3.74** |
-| legion `par_for_each_mut` | 1.35 | 4.41 | 1.84 |
-| bare Vec + rayon | 0.42 | 1.75 | 1.27 |
+| olmecs `cmapPar` | 2.22 | 3.63 | 2.79 |
+| bevy_ecs `par_iter` | **3.78** | **8.79** | 1.90 |
+| shipyard `par_iter` | 1.57 | 2.81 | 1.27 |
+| specs `par_join` | 2.49 | 3.73 | **3.29** |
+| legion `par_for_each_mut` | 1.44 | 4.41 | 1.73 |
+| bare Vec + rayon | 0.43 | 1.64 | 1.50 |
 
-At 1 M entities bevy reaches 7.9x on 8 workers; at 4 M every framework falls to
-1.3–3.7x because 32 MB of component data leaves L3. **The ranking changes with
-size**, which is why the axis is shown at three counts. specs is the most stable
-(3.6–4.7x). The bare floor is *slower* than serial at 100 K: rayon's dispatch
-cost is real, and a floor already at L3 bandwidth has little left to gain.
+At 1 M entities bevy reaches 8.8x on 8 workers; at 4 M the frameworks fall to
+1.3–3.3x because 32 MB of component data leaves L3. **The ranking changes with
+size**, which is why the axis is shown at three counts: specs leads at 4 M
+(3.3x) while olmecs and bevy fall to 2.8 and 1.9. specs is the most stable
+across sizes (2.5–3.7x). The bare floor is *slower* than serial at 100 K
+(0.43x): rayon's dispatch cost is real, and a floor already at L3 bandwidth has
+little left to gain.
 
 hecs, flecs, apecs, fennecs and EnTT are absent rather than proxied: hecs 0.11 is
 single-threaded by design, the flecs 0.1.5 binding does not expose the C worker
