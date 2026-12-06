@@ -20,8 +20,7 @@ module Main (main) where
 
 import Apecs
 import Control.Monad (forM_, replicateM, replicateM_)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Generic as G
 import qualified Data.Vector.Generic.Mutable as GM
 import qualified Data.Vector.Unboxed as U
@@ -69,11 +68,11 @@ nRuns = 5
 
 timeIt :: Int -> IO () -> IO Double
 timeIt visited act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   replicateM_ reps act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral visited
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral visited
 
 build :: IO World
 build = do
@@ -95,10 +94,15 @@ build = do
 
 main :: IO ()
 main = do
+  t0 <- getMonotonicTimeNSec
   w <- build
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   let step = runSystem (cmap (\(Position (x, y)) -> Position (x + 1, y))) w
   step
   ck <- runSystem (cfold (\acc (Position (x, _)) -> acc + realToFrac x) (0 :: Double)) w
   ts <- replicateM nRuns (timeIt nEntity step)
-  printf "  cmap one component  %6.3f ns/visited\n" (minimum ts :: Double)
+  let upd = minimum ts * fromIntegral nEntity
+  printf "  cmap one component  %6.3f ns/visited  (hits=%d, build=%.0f, update=%.0f)\n"
+    (minimum ts :: Double) nEntity bld upd
   printf "  checksum: pos[0] = %.1f\n" ck

@@ -14,8 +14,7 @@
 module Main (main) where
 
 import Control.Monad (forM_, replicateM_, when)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Generics (Generic)
 import Text.Printf (printf)
 
@@ -37,12 +36,12 @@ reps = 2000
 
 timeIt :: IO a -> IO (Double, a)
 timeIt act = do
-  u0 <- Clock.getCurrentTime
+  u0 <- getMonotonicTimeNSec
   r <- act
-  u1 <- Clock.getCurrentTime
-  let t0 = realToFrac (utcTimeToPOSIXSeconds u0) :: Double
-      t1 = realToFrac (utcTimeToPOSIXSeconds u1) :: Double
-  pure ((t1 - t0) * 1e9 / fromIntegral reps, r)
+  u1 <- getMonotonicTimeNSec
+  let t0 = fromIntegral u0 :: Double
+      t1 = fromIntegral u1 :: Double
+  pure ((t1 - t0) / fromIntegral reps, r)
 
 build :: IO World
 build = do

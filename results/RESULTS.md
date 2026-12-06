@@ -345,11 +345,23 @@ id 不同，所以 checksum 不能跨侧比较；olmecs 与 apecs 彼此一致�
 与 bevy 的 `QueryState` 缓存能把这行再压低，但 olmecs/apecs/specs 没有对应的
 “预编译查询”对象，做成表行只会是半列 `n/a`，所以差异放在 §4 说明。
 
-### 0.8 驱动补丁（2026-12-06 晚）：表未重采，21 行作废
+### 0.8 驱动补丁（2026-12-06 晚）：表未重采，两列 Haskell 整列作废
 
-这一轮改了三类驱动。**`results/table.txt` 没有重新采集**——本轮只做了驱动改动
+这一轮改了四类驱动。**`results/table.txt` 没有重新采集**——本轮只做了驱动改动
 与 harness 校验，没有在这台机器上跑完整采集（环境要求见 README“Requirements”），
 所以下面这些行**与当前代码不对应**，重跑之前不要引用：
+
+**（a）全部 olmecs / apecs 行（52 行）——两列的时间学与两列的值都变了。**
+25 个 Haskell 驱动的 `timeIt` 从 `getCurrentTime` / `utcTimeToPOSIXSeconds`
+换成 `GHC.Clock.getMonotonicTimeNSec`（墙钟可被 NTP 步进污染，只有 Haskell 侧
+如此），并且每个计时行现在自带 `build=` 与 `update=`：构建一次世界、查询跑一遍
+的总纳秒数。旧表里这两列对 Haskell 是 **0**，与其它三列不可比；新表现在会填。
+`random-access` / `random-write` 的构建也顺带去掉了多余的一次 `insertC`：新世界
+的 id 是稠密的，组件值就是 id，可以直接在 `spawn` 里写，不必先放占位值再覆盖。
+因此这 52 行的 `build_ns`/`update_ns` 作废，`ns_per_visited` 的低位数也可能
+因时钟变化而变。这部分改动不修的话，**旧表是在声称 Haskell 构建和查询耗时为零**。
+
+**（b）下列 21 行的操作口径变了：**
 
 | 框架 | 行 | 改了什么 |
 |---|---|---|

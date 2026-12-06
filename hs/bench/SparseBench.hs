@@ -21,8 +21,7 @@
 module Main (main) where
 
 import Control.Monad (forM_, replicateM, replicateM_, when)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Generics (Generic)
 import Text.Printf (printf)
 import System.Environment (getArgs)
@@ -41,11 +40,11 @@ nRuns = 8
 
 timeIt :: Int -> IO () -> IO Double
 timeIt visited act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   replicateM_ reps act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral visited
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral visited
 
 -- | @hits@ entities have pos+vel; the rest have pos only. Exactly the shape of
 -- the hecs workload, on the sparse-set design.
@@ -61,7 +60,10 @@ mkWorld hits = do
 runPct :: Int -> IO ()
 runPct pct = do
   let hits = worldSize * pct `div` 100
+  t0 <- getMonotonicTimeNSec
   w <- mkWorld hits
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   -- The user-facing join: read velocity and position, write position back.
   let step = DW.runSystem
                (DW.cmap (\(Velocity vx vy, Position px py) ->
@@ -69,8 +71,9 @@ runPct pct = do
   step
   ck <- DW.runSystem (DW.cfold (\acc (Position x _) -> acc + realToFrac x) (0 :: Double)) w
   ts <- replicateM nRuns (timeIt hits step)
-  printf "  sparse-%-4d %6.3f ns/visited  (hits=%d, checksum=%.0f)\n"
-    pct (minimum ts :: Double) hits ck
+  let upd = minimum ts * fromIntegral hits
+  printf "  sparse-%-4d %6.3f ns/visited  (hits=%d, build=%.0f, update=%.0f, checksum=%.0f)\n"
+    pct (minimum ts :: Double) hits bld upd ck
 
 main :: IO ()
 main = do

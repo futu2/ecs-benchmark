@@ -38,8 +38,7 @@ module Main (main) where
 
 import Apecs
 import Control.Monad (forM_, replicateM, replicateM_)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Generic as G
 import qualified Data.Vector.Generic.Mutable as GM
 import qualified Data.Vector.Unboxed as U
@@ -145,42 +144,45 @@ nRuns = 5
 
 timeIt :: IO () -> IO Double
 timeIt act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   replicateM_ reps act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral hits
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral hits
 
-run2 :: String -> World2 -> IO ()
-run2 label w = do
+run2 :: Double -> String -> World2 -> IO ()
+run2 bld label w = do
   let step = runSystem (cmap (\(V2 (vx, vy), P2 (px, py)) -> P2 (px + vx, py + vy))) w
   step -- warm up before the timed runs
   ts <- replicateM nRuns (timeIt step)
   ck <- runSystem (cfold (\acc (P2 (x, _)) -> acc + realToFrac x) (0 :: Double)) w
-  printf "  %-8s %6.3f ns/visited  (hits=%d, checksum=%.0f)\n"
-    label (minimum ts :: Double) hits (ck :: Double)
+  let upd = minimum ts * fromIntegral hits
+  printf "  %-8s %6.3f ns/visited  (hits=%d, build=%.0f, update=%.0f, checksum=%.0f)\n"
+    label (minimum ts :: Double) hits bld upd (ck :: Double)
 
-run4 :: String -> World4 -> IO ()
-run4 label w = do
+run4 :: Double -> String -> World4 -> IO ()
+run4 bld label w = do
   let step = runSystem
                (cmap (\(V4 (a, b, c, d), P4 (x, y, z, w')) ->
                         P4 (x + a, y + b, z + c, w' + d))) w
   step -- warm up before the timed runs
   ts <- replicateM nRuns (timeIt step)
   ck <- runSystem (cfold (\acc (P4 (x, _, _, _)) -> acc + realToFrac x) (0 :: Double)) w
-  printf "  %-8s %6.3f ns/visited  (hits=%d, checksum=%.0f)\n"
-    label (minimum ts :: Double) hits (ck :: Double)
+  let upd = minimum ts * fromIntegral hits
+  printf "  %-8s %6.3f ns/visited  (hits=%d, build=%.0f, update=%.0f, checksum=%.0f)\n"
+    label (minimum ts :: Double) hits bld upd (ck :: Double)
 
-run8 :: String -> World8 -> IO ()
-run8 label w = do
+run8 :: Double -> String -> World8 -> IO ()
+run8 bld label w = do
   let step = runSystem
                (cmap (\(V8 a b c d e f g h, P8 x y z w p q r s) ->
                         P8 (x + a) (y + b) (z + c) (w + d) (p + e) (q + f) (r + g) (s + h))) w
   step -- warm up before the timed runs
   ts <- replicateM nRuns (timeIt step)
   ck <- runSystem (cfold (\acc (P8 x _ _ _ _ _ _ _) -> acc + realToFrac x) (0 :: Double)) w
-  printf "  %-8s %6.3f ns/visited  (hits=%d, checksum=%.0f)\n"
-    label (minimum ts :: Double) hits (ck :: Double)
+  let upd = minimum ts * fromIntegral hits
+  printf "  %-8s %6.3f ns/visited  (hits=%d, build=%.0f, update=%.0f, checksum=%.0f)\n"
+    label (minimum ts :: Double) hits bld upd (ck :: Double)
 
 build2 :: IO World2
 build2 = do
@@ -221,6 +223,21 @@ main = do
   let which = case as of (x : _) -> x; _ -> "all"
       want l = which == "all" || which == l
   putStrLn "apecs 0.10.1 (UCache / SCache stores), 10000 entities, 1000 with velocity:"
-  if want "f32x2" then build2 >>= run2 "f32x2" else pure ()
-  if want "f32x4" then build4 >>= run4 "f32x4" else pure ()
-  if want "f32x8" then build8 >>= run8 "f32x8" else pure ()
+  if want "f32x2" then do
+      t0 <- getMonotonicTimeNSec
+      w <- build2
+      t1 <- getMonotonicTimeNSec
+      run2 (fromIntegral (t1 - t0)) "f32x2" w
+    else pure ()
+  if want "f32x4" then do
+      t0 <- getMonotonicTimeNSec
+      w <- build4
+      t1 <- getMonotonicTimeNSec
+      run4 (fromIntegral (t1 - t0)) "f32x4" w
+    else pure ()
+  if want "f32x8" then do
+      t0 <- getMonotonicTimeNSec
+      w <- build8
+      t1 <- getMonotonicTimeNSec
+      run8 (fromIntegral (t1 - t0)) "f32x8" w
+    else pure ()

@@ -19,8 +19,7 @@ module Main (main) where
 
 import Apecs
 import Control.Monad (forM_, replicateM)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Generic as G
 import qualified Data.Vector.Generic.Mutable as GM
 import qualified Data.Vector.Unboxed as U
@@ -50,10 +49,10 @@ nRuns = 5
 
 timeIt :: IO () -> IO Double
 timeIt act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0) * 1e9
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
 
 build :: IO World
 build = do
@@ -70,6 +69,7 @@ main = do
   w <- build
   ck <- runSystem (cfold (\acc (Position _) -> acc + (1 :: Int)) 0) w
   ts <- replicateM nRuns (timeIt (build >> pure ()))
-  printf "  spawn %6.3f ns/entity  (hits=%d, checksum=%d)\n"
-    (minimum ts / fromIntegral nEntity :: Double) nEntity ck
+  let upd = minimum ts
+  printf "  spawn %6.3f ns/entity  (hits=%d, build=%d, update=%.0f, checksum=%d)\n"
+    (minimum ts / fromIntegral nEntity :: Double) nEntity (0 :: Int) upd ck
   putStrLn "  bulk-spawn n/a (no batch spawn API above newEntity_)"

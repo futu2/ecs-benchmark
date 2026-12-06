@@ -33,8 +33,7 @@ module Main (main) where
 import Apecs
 import Control.Monad (forM_, replicateM)
 import Data.Proxy (Proxy (..))
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Generic as G
 import qualified Data.Vector.Generic.Mutable as GM
 import qualified Data.Vector.Unboxed as U
@@ -119,13 +118,13 @@ repsFor n = max 3 (min 200 (2_000_000 `div` max 1 n))
 
 timeIt :: Int -> Int -> IO () -> IO Double
 timeIt n reps act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   let loop !i | i >= reps = pure ()
                | otherwise = act >> loop (i + 1)
   loop 0
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral n
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral n
 
 -- | Abstract over the four world types so the timing loop is written once.
 class ScaleWorld w where
@@ -187,8 +186,11 @@ runOne :: forall w. ScaleWorld w => Proxy w -> Int -> IO ()
 runOne _ n = do
   let reps = repsFor n
       half = n `div` 2
+  t0 <- getMonotonicTimeNSec
   w <- initScale @w
   spawnScale w n
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   let act = stepScale w
   act
   checkScale w
@@ -196,8 +198,9 @@ runOne _ n = do
   -- read back the whole visited set after timing: a join that visits the wrong
   -- prefix cannot look fast.
   ck <- checksumScale w
-  printf "  %-10d %12.3f %10d  (checksum=%.0f)\n"
-    n (minimum ts :: Double) reps (ck :: Double)
+  let upd = minimum ts * fromIntegral half
+  printf "  %-10d %12.3f %10d  (build=%.0f, update=%.0f, checksum=%.0f)\n"
+    n (minimum ts :: Double) reps bld upd (ck :: Double)
 
 main :: IO ()
 main = do

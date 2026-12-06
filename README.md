@@ -18,9 +18,12 @@ generator with a table around it.
 > constructor every other column uses, the shapes rows now build 10000 entities
 > with 1000 visited (not 1000/1000), and the scale rows now put `Velocity` on
 > `n/2` entities and divide by `n/2`. The legion/flecs `random-access` rows also
-> changed their checksum. Those 21 cells are not comparable until the table is
-> re-collected; `results/RESULTS.md` §0.8 lists them. Everything below that uses
-> them is flagged at the paragraph.
+> changed their checksum. Separately, **every olmecs and apecs row** now reports
+> real `build_ns`/`update_ns` (both were `0`) and is timed with a monotonic
+> clock. So the two Haskell columns are stale as a whole — 52 rows — plus the
+> two Rust `random-access` rows. Nothing there can be quoted until the table is
+> re-collected; `results/RESULTS.md` §0.8 lists the changes. Paragraphs below
+> that quote any of them are flagged.
 
 One number per implementation, averaged over the sixteen iteration scenarios.
 `spawn` and `bulk-spawn` are build-only, so they are not averaged in — mixing
@@ -399,15 +402,15 @@ opaque new binary blob.
   `scale-*` sizes each get their own world, and the sweep stops at 1 M where the
   next capacity would allocate hundreds of megabytes. A `Map` run would be a
   different engine and is not mixed into the same column.
-- **The Haskell columns have no build/update split.** Their `build_ns` and
-  `update_ns` are `0` in the table; the timing is the `ns/visited` column. The
-  other three toolchains report the two phases separately, so the two columns
-  cannot be compared across languages.
-- **Haskell is timed with a wall clock.** `getCurrentTime` /
-  `utcTimeToPOSIXSeconds`, not a monotonic clock, so an NTP step can corrupt a
-  sample. Rust, C++ and C# use monotonic clocks. A fix is to move all 25
-  Haskell `timeIt` helpers to `GHC.Clock.getMonotonicTimeNSec`; it is mechanical
-  and not yet done.
+- **The Haskell build figure is one construction sample.** Like the Rust,
+  C++ and C# columns, the Haskell drivers time the world build once (and each
+  width/size of a sweep separately) and print it on the row. It is a single
+  sample of allocator plus insert work, not a minimum-of-N: treat it as the
+  same kind of number the other columns report, not a tighter one.
+- **Haskell is timed with a monotonic clock.** `GHC.Clock.getMonotonicTimeNSec`
+  since 2026-12-06; before that it was `getCurrentTime` /
+  `utcTimeToPOSIXSeconds`, which an NTP step can corrupt. Rows collected before
+  that change are not directly comparable in the low digits.
 
 ## Comparisons that are not like-for-like
 

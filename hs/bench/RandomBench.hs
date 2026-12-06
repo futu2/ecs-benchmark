@@ -27,8 +27,7 @@
 module Main (main) where
 
 import Control.Monad (forM_, replicateM, replicateM_)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Unboxed.Mutable as UM
 import GHC.Generics (Generic)
 import Text.Printf (printf)
@@ -48,11 +47,11 @@ nRuns = 8
 
 timeIt :: IO () -> IO Double
 timeIt act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   replicateM_ reps act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral nEntity
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral nEntity
 
 -- | A deterministic shuffle. Same generator and same constants as the Rust
 -- drivers, but a *different bit extraction*: this one uses state >> 21, the Rust
@@ -77,6 +76,7 @@ shuffle n = do
 
 main :: IO ()
 main = do
+  t0 <- getMonotonicTimeNSec
   w <- DW.newWorld @World 131072 nEntity
   -- One entity per id, each carrying its own id as the component value, so a
   -- mis-lookup is detectable. Entity handles are indexed by id so that reading
@@ -85,10 +85,13 @@ main = do
   -- assigns it.
   eids <- UM.new nEntity
   forM_ [0 .. nEntity - 1] $ \i -> do
+    -- A fresh world hands out dense ids, so id == i and the component carries
+    -- its own id in the spawn call. The old driver spawned a placeholder and
+    -- inserted the id second, which doubled the build cost it now reports.
     e <- DW.runSystem (DW.spawn (Scalar (fromIntegral i))) w
-    let eid = DW.unEntity e
-    DW.runSystem (DW.insertC e (Scalar (fromIntegral eid))) w
-    UM.unsafeWrite eids i eid
+    UM.unsafeWrite eids i (DW.unEntity e)
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   order <- shuffle nEntity
   printf "entities: %d, deterministic shuffle, %d reps\n" nEntity reps
 
@@ -108,5 +111,7 @@ main = do
   printf "  checksum %.0f (expect %.0f)\n" (ck :: Double)
          (fromIntegral (nEntity * (nEntity - 1) `div` 2) :: Double)
   ts <- replicateM nRuns (timeIt (lookupAll >> pure ()))
-  printf "  getC via runSystem  %6.3f ns/lookup\n" (minimum ts :: Double)
+  let upd = minimum ts * fromIntegral nEntity
+  printf "  getC via runSystem  %6.3f ns/lookup  (build=%.0f, update=%.0f)\n"
+    (minimum ts :: Double) bld upd
   putStrLn "  reference: hecs 14.33 ns/lookup, bare array 0.698 ns"

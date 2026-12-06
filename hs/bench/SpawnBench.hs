@@ -13,8 +13,7 @@
 module Main (main) where
 
 import Control.Monad (forM_, replicateM)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Generics (Generic)
 import Text.Printf (printf)
 
@@ -31,10 +30,10 @@ nRuns = 5
 
 timeIt :: IO () -> IO Double
 timeIt act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0) * 1e9
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
 
 -- | @n@ entities, each with a position and a velocity, through the game API a
 -- user writes: one tuple spawn covers both components in one call. An earlier
@@ -56,6 +55,7 @@ main = do
   w <- build
   ck <- DW.runSystem (DW.cfold (\acc (Position _ _) -> acc + (1 :: Int)) 0) w
   ts <- replicateM nRuns (timeIt (build >> pure ()))
-  printf "  spawn %6.3f ns/entity  (hits=%d, checksum=%d)\n"
-    (minimum ts / fromIntegral nEntity :: Double) nEntity ck
+  let upd = minimum ts
+  printf "  spawn %6.3f ns/entity  (hits=%d, build=%d, update=%.0f, checksum=%d)\n"
+    (minimum ts / fromIntegral nEntity :: Double) nEntity (0 :: Int) upd ck
   putStrLn "  bulk-spawn n/a (no batch spawn API above the per-entity constructor)"

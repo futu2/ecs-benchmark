@@ -25,8 +25,7 @@ module Main (main) where
 
 import Apecs
 import Control.Monad (forM, forM_, replicateM)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Generic as G
 import qualified Data.Vector.Generic.Mutable as GM
 import qualified Data.Vector.Unboxed as U
@@ -57,11 +56,11 @@ nRuns = 5
 
 timeIt :: IO a -> IO Double
 timeIt act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   _ <- act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral nEntity
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral nEntity
 
 runCycle :: IO ()
 runCycle = do
@@ -97,5 +96,7 @@ main = do
   printf "entities: %d spawned, %d despawned, %d respawned per cycle\n"
     nEntity (nEntity `div` 10) (nEntity `div` 20)
   ts <- replicateM nRuns (timeIt (replicateM reps runCycle))
-  printf "  lifecycle: %6.2f ns/entity/cycle  (ck=%d)\n"
-    (minimum ts :: Double) (nEntity - nEntity `div` 10 + nEntity `div` 20 :: Int)
+  let upd = minimum ts * fromIntegral nEntity
+  printf "  lifecycle: %6.2f ns/entity/cycle  (build=%d, update=%.0f, ck=%d)\n"
+    (minimum ts :: Double) (0 :: Int) upd
+    (nEntity - nEntity `div` 10 + nEntity `div` 20 :: Int)

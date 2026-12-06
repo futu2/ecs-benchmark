@@ -13,8 +13,7 @@
 module Main (main) where
 
 import Control.Monad (forM_, replicateM)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Unboxed.Mutable as UM
 import GHC.Generics (Generic)
 import Text.Printf (printf)
@@ -31,11 +30,11 @@ nRuns = 8
 
 timeIt :: IO () -> IO Double
 timeIt act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral nEntity
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral nEntity
 
 shuffle :: Int -> IO (UM.IOVector Int)
 shuffle n = do
@@ -55,13 +54,16 @@ shuffle n = do
 
 main :: IO ()
 main = do
+  t0 <- getMonotonicTimeNSec
   w <- DW.newWorld @World 131072 nEntity
   eids <- UM.new nEntity
   forM_ [0 .. nEntity - 1] $ \i -> do
+    -- Dense ids in a fresh world: the component carries its own id, in the
+    -- spawn call. A placeholder + insert would double the reported build cost.
     e <- DW.runSystem (DW.spawn (Scalar (fromIntegral i))) w
-    let eid = DW.unEntity e
-    DW.runSystem (DW.insertC e (Scalar (fromIntegral eid))) w
-    UM.unsafeWrite eids i eid
+    UM.unsafeWrite eids i (DW.unEntity e)
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   order <- shuffle nEntity
   let writeAll = do
         let go !i !acc
@@ -85,6 +87,7 @@ main = do
         go 0 (0 :: Double)
   ck <- checksum
   printf "  checksum %.0f\n" (ck :: Double)
-  printf "  random-write %6.3f ns/lookup  (checksum=%.0f)\n"
-    (minimum ts :: Double) ck
+  let upd = minimum ts * fromIntegral nEntity
+  printf "  random-write %6.3f ns/lookup  (build=%.0f, update=%.0f, checksum=%.0f)\n"
+    (minimum ts :: Double) bld upd ck
   putStrLn "  reference (RESULTS.md): hecs random-write 15.371"

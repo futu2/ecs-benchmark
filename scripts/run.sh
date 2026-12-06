@@ -205,20 +205,25 @@ has_failed_row() {
 # ---------------------------------------------------------------------------
 # The Haskell benchmarks print a human-readable report, not one line per
 # scenario, and several cover a whole family in one run. They are parsed into
-# the same six columns. Every timed row carries its checksum on the same line
-# ("(checksum=VALUE)"), so no rule can pick up a checksum left over from the
-# previous row -- that is what produced the `[0,0]=1` cells in the older table.
+# the same six columns. Every timed row carries its build time, its total update
+# time and its checksum on the same line, as
+#
+#   (hits=1000, build=12345, update=678, checksum=2002)
+#
+# so no rule can pick up a value left over from the previous row -- that is what
+# produced the `[0,0]=1` cells, and the `0` build column, in the older table.
 parse_hs() {
   local fw=$1
   awk -v fw="$fw" '
-    # The value inside "(checksum=...)", or the whole line if absent.
-    function ckv() {
+    # Value of KEY=<number> on this line, or "n/a".
+    function val(key,    c, re) {
       c = $0
-      if (c ~ /checksum=/) { sub(/.*checksum=/, "", c); sub(/\).*/, "", c) } else { c = "n/a" }
-      return c
+      re = key "=([0-9.]+)"
+      if (match(c, re)) return substr(c, RSTART + length(key) + 1, RLENGTH - length(key) - 1)
+      return "n/a"
     }
-    function row(name, t, ck) {
-      printf "%s|%s|0|0|%s|%s\n", fw, name, t, ck
+    function row(name, t, b, u, ck) {
+      printf "%s|%s|%s|%s|%s|%s\n", fw, name, b, u, t, ck
     }
 
     # RandomBench prints the shared read-back on its own line, before the timing
@@ -227,45 +232,45 @@ parse_hs() {
     # WorldBench: "  checksum: pos[0] = 2002.0".
     /^  checksum: pos\[0\] = / { ck_many = $NF; next }
 
-    /^  sparse-[0-9]+ +[0-9.]+ ns\/visited/ { row($1, $2, ckv()); next }
-    /^  three-components +[0-9.]+ ns\/visited/ { row($1, $2, ckv()); next }
-    /^  multi-query +[0-9.]+ ns\/visited/ { row($1, $2, ckv()); next }
-    /^  structural +[0-9.]+ ns\/entity\/cycle/ { row($1, $2, ckv()); next }
-    /^  spawn +[0-9.]+ ns\/entity/ { row("spawn", $2, ckv()); next }
-    /^  bulk-spawn n\/a/ { row("bulk-spawn", "n/a", "n/a:api"); next }
-    /^  random-write +[0-9.]+ ns\/lookup/ { row("random-write", $2, ckv()); next }
-    /^  fragmentation +[0-9.]+ ns\/entity/ { row("fragmentation", $2, ckv()); next }
-    /^  f32x[0-9]+ +[0-9.]+ ns\/visited/ { row("shapes-" $1, $2, ckv()); next }
+    /^  sparse-[0-9]+ +[0-9.]+ ns\/visited/ { row($1, $2, val("build"), val("update"), val("checksum")); next }
+    /^  three-components +[0-9.]+ ns\/visited/ { row($1, $2, val("build"), val("update"), val("checksum")); next }
+    /^  multi-query +[0-9.]+ ns\/visited/ { row($1, $2, val("build"), val("update"), val("checksum")); next }
+    /^  structural +[0-9.]+ ns\/entity\/cycle/ { row($1, $2, val("build"), val("update"), val("checksum")); next }
+    /^  spawn +[0-9.]+ ns\/entity/ { row("spawn", $2, val("build"), val("update"), val("checksum")); next }
+    /^  bulk-spawn n\/a/ { row("bulk-spawn", "n/a", "n/a", "n/a", "n/a:api"); next }
+    /^  random-write +[0-9.]+ ns\/lookup/ { row("random-write", $2, val("build"), val("update"), val("checksum")); next }
+    /^  fragmentation +[0-9.]+ ns\/entity/ { row("fragmentation", $2, val("build"), val("update"), val("checksum")); next }
+    /^  f32x[0-9]+ +[0-9.]+ ns\/visited/ { row("shapes-" $1, $2, val("build"), val("update"), val("checksum")); next }
 
     # The random-access row is labelled with the operation it runs.
     /^  getC via runSystem +[0-9.]+ ns\/lookup/ {
       ck = (ck_rand == "" ? "n/a" : ck_rand)
-      for (i = 2; i <= NF; i++) if ($i == "ns/lookup") val = $(i - 1)
-      row("random-access", val, ck)
+      for (i = 2; i <= NF; i++) if ($i == "ns/lookup") val_ns = $(i - 1)
+      row("random-access", val_ns, val("build"), val("update"), ck)
       next
     }
     /^  lifecycle: +[0-9.]+ ns\/entity\/cycle/ {
       c = $0; sub(/.*ck=/, "", c); sub(/\).*/, "", c)
-      row("lifecycle", $2, c)
+      row("lifecycle", $2, val("build"), val("update"), c)
       next
     }
 
-    # ScaleBench: "  1000   0.899   2000  (checksum=...)". The first field is
-    # the entity count, which is also the scenario suffix.
-    /^  [0-9]+ +[0-9.]+ +[0-9]+ +\(checksum=/ {
-      row("scale-" $1, $2, ckv())
+    # ScaleBench: "  1000  0.899  2000  (build=... update=... checksum=...)".
+    /^  [0-9]+ +[0-9.]+ +[0-9]+ +\(build=/ {
+      row("scale-" $1, $2, val("build"), val("update"), val("checksum"))
       next
     }
 
     # WorldBench labels the operation it ran; the row it feeds is many-archetypes.
     /^  cmap one component / {
       for (i = 2; i <= NF; i++) if ($i == "ns/visited") many = $(i - 1)
+      many_bld = val("build"); many_upd = val("update")
       next
     }
     END {
       if (many != "") {
         ck = (ck_many == "" ? "n/a" : ck_many)
-        row("many-archetypes", many, ck)
+        row("many-archetypes", many, many_bld, many_upd, ck)
       }
     }
   '

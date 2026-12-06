@@ -17,8 +17,7 @@ module Main (main) where
 
 import Apecs
 import Control.Monad (forM_, replicateM, replicateM_)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Generic as G
 import qualified Data.Vector.Generic.Mutable as GM
 import qualified Data.Vector.Unboxed as U
@@ -66,20 +65,23 @@ nRuns = 5
 
 timeIt :: Int -> IO () -> IO Double
 timeIt visited act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   replicateM_ reps act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral visited
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral visited
 
 main :: IO ()
 main = do
+  t0 <- getMonotonicTimeNSec
   w <- initWorld
   runSystem
     ( forM_ [0 .. worldSize - 1] $ \_ ->
         newEntity_ (Qa (0, 0), Qb (1, 0.5), Qc (2, 0.25), Qd (3, 0.125))
     )
     w
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   let step = runSystem
         ( do
             cmap (\(Qb (bx, by), Qa _) -> Qa (bx + 1, by + 0.5))
@@ -98,6 +100,7 @@ main = do
           )
           w
   ts <- replicateM nRuns (timeIt (4 * worldSize) step)
-  printf "  multi-query %6.3f ns/visited  (visits=%d, checksum=%.0f)\n"
-    (minimum ts :: Double) (4 * worldSize) ck
+  let upd = minimum ts * fromIntegral (4 * worldSize)
+  printf "  multi-query %6.3f ns/visited  (visits=%d, build=%.0f, update=%.0f, checksum=%.0f)\n"
+    (minimum ts :: Double) (4 * worldSize) bld upd ck
   putStrLn "  reference (RESULTS.md, hecs 0.11): multi-query 0.541"

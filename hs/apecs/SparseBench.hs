@@ -37,8 +37,7 @@ module Main (main) where
 import Apecs
 import Control.Monad (forM_, replicateM, replicateM_)
 import Data.Proxy (Proxy (..))
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Generic as G
 import qualified Data.Vector.Generic.Mutable as GM
 import qualified Data.Vector.Unboxed as U
@@ -101,11 +100,11 @@ nRuns = 5
 
 timeIt :: Int -> IO () -> IO Double
 timeIt visited act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   replicateM_ reps act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral visited
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral visited
 
 -- | Abstract over the four world types so the runner is written once.
 class SparseWorld w where
@@ -172,13 +171,17 @@ instance SparseWorld WorldHi where
 runPct :: forall w. SparseWorld w => Proxy w -> Int -> IO ()
 runPct _ pct = do
   let hits = worldSize * pct `div` 100
+  t0 <- getMonotonicTimeNSec
   w <- initSparse @w hits
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   let step = stepSparse w
   step
   ck <- checksumSparse w
   ts <- replicateM nRuns (timeIt hits step)
-  printf "  sparse-%-4d %6.3f ns/visited  (hits=%d, checksum=%.0f)\n"
-    pct (minimum ts :: Double) hits ck
+  let upd = minimum ts * fromIntegral hits
+  printf "  sparse-%-4d %6.3f ns/visited  (hits=%d, build=%.0f, update=%.0f, checksum=%.0f)\n"
+    pct (minimum ts :: Double) hits bld upd ck
 
 main :: IO ()
 main = do

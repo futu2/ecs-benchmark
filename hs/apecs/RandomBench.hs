@@ -26,8 +26,7 @@ module Main (main) where
 
 import Apecs
 import Control.Monad (forM_, replicateM, replicateM_)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Generic as G
 import qualified Data.Vector.Generic.Mutable as GM
 import qualified Data.Vector.Unboxed as U
@@ -51,11 +50,11 @@ nRuns = 5
 
 timeIt :: IO () -> IO Double
 timeIt act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   replicateM_ reps act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral nEntity
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral nEntity
 
 shuffle :: Int -> IO (UM.IOVector Int)
 shuffle n = do
@@ -75,16 +74,20 @@ shuffle n = do
 
 main :: IO ()
 main = do
+  t0 <- getMonotonicTimeNSec
   w <- initWorld
   eids <- UM.new nEntity
   runSystem
     ( forM_ [0 .. nEntity - 1] $ \i -> do
+        -- Dense ids in a fresh world: id == i, so the value goes in the spawn
+        -- call instead of a second set. The old driver paid for both.
         e <- newEntity (Scalar (fromIntegral i))
         let Entity eid = e
-        set e (Scalar (fromIntegral eid))
         liftIO (UM.unsafeWrite eids i eid)
     )
     w
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   order <- shuffle nEntity
   printf "entities: %d, deterministic shuffle, %d reps\n" nEntity reps
 
@@ -101,4 +104,6 @@ main = do
   printf "  checksum %.0f (expect %.0f)\n" (ck :: Double)
          (fromIntegral (nEntity * (nEntity - 1) `div` 2) :: Double)
   ts <- replicateM nRuns (timeIt (lookupAll >> pure ()))
-  printf "  getC via runSystem  %6.3f ns/lookup\n" (minimum ts :: Double)
+  let upd = minimum ts * fromIntegral nEntity
+  printf "  getC via runSystem  %6.3f ns/lookup  (build=%.0f, update=%.0f)\n"
+    (minimum ts :: Double) bld upd

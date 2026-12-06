@@ -16,8 +16,7 @@
 module Main (main) where
 
 import Control.Monad (forM_, replicateM, replicateM_, when)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import Data.Bits (testBit)
 import GHC.Generics (Generic)
 import Text.Printf (printf)
@@ -44,11 +43,11 @@ nRuns = 8
 
 timeIt :: Int -> IO () -> IO Double
 timeIt visited act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   replicateM_ reps act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral visited
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral visited
 
 build :: IO World
 build = do
@@ -68,13 +67,17 @@ build = do
 
 main :: IO ()
 main = do
+  t0 <- getMonotonicTimeNSec
   w <- build
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   let step = DW.runSystem
         (DW.cmap (\(Position x y, Velocity vx vy) -> Position (x + vx) (y + vy)))
         w
   step
   ck <- DW.runSystem (DW.cfold (\acc (Position x _) -> acc + realToFrac x) (0 :: Double)) w
   ts <- replicateM nRuns (timeIt nEntity step)
-  printf "  fragmentation %6.3f ns/entity  (hits=%d, checksum=%.0f)\n"
-    (minimum ts :: Double) nEntity ck
+  let upd = minimum ts * fromIntegral nEntity
+  printf "  fragmentation %6.3f ns/entity  (hits=%d, build=%.0f, update=%.0f, checksum=%.0f)\n"
+    (minimum ts :: Double) nEntity bld upd ck
   putStrLn "  reference (RESULTS.md, hecs 0.11): fragmentation 1.060"

@@ -12,8 +12,7 @@
 module Main (main) where
 
 import Control.Monad (forM_, replicateM, replicateM_)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Generics (Generic)
 import Text.Printf (printf)
 
@@ -32,16 +31,19 @@ nRuns = 8
 
 timeIt :: Int -> IO () -> IO Double
 timeIt visited act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   replicateM_ reps act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral visited
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral visited
 
 main :: IO ()
 main = do
+  t0 <- getMonotonicTimeNSec
   w <- DW.newWorld @World (worldSize * 2) worldSize
   es <- replicateM worldSize (DW.runSystem (DW.spawn (Position 0 0)) w)
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   let first = take hits es
   let cycle = DW.runSystem
         ( do
@@ -55,6 +57,7 @@ main = do
   DW.runSystem (forM_ first $ \e -> DW.insertC e (Velocity 1 0.5)) w
   ck <- DW.runSystem (DW.cfold (\acc (Velocity _ _) -> acc + (1 :: Int)) 0) w
   DW.runSystem (forM_ first (DW.deleteC @World @Velocity)) w
-  printf "  structural %6.3f ns/entity/cycle  (hits=%d, checksum=%d)\n"
-    (minimum ts :: Double) hits ck
+  let upd = minimum ts * fromIntegral hits
+  printf "  structural %6.3f ns/entity/cycle  (hits=%d, build=%.0f, update=%.0f, checksum=%d)\n"
+    (minimum ts :: Double) hits bld upd ck
   putStrLn "  reference (RESULTS.md, specs 0.20): structural 3.320"

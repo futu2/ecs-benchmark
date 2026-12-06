@@ -13,8 +13,7 @@
 module Main (main) where
 
 import Control.Monad (replicateM)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Generics (Generic)
 import Text.Printf (printf)
 
@@ -34,18 +33,19 @@ repsFor n = max 20 (min 2000 (200_000_000 `div` max 1 n))
 -- | @n@ is the number of entities visited, not the number in the world.
 timeIt :: Int -> Int -> IO () -> IO Double
 timeIt visited reps act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   let loop !i | i >= reps = pure ()
                | otherwise = act >> loop (i + 1)
   loop 0
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral visited
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral visited
 
 runOne :: Int -> IO Double
 runOne n = do
   let half = n `div` 2
       reps = repsFor n
+  t0 <- getMonotonicTimeNSec
   w <- DW.newWorld @World n n
   let go !i
         | i >= n = pure ()
@@ -55,6 +55,8 @@ runOne n = do
               else DW.spawn (Position 0 0)
             go (i + 1)
   DW.runSystem (go 0) w
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   let act = DW.runSystem
               (DW.cmap (\(Velocity vx vy, Position px py) ->
                           Position (px + vx) (py + vy))) w
@@ -66,8 +68,9 @@ runOne n = do
   -- read back the whole visited set after timing: a broken join cannot look fast
   ck <- DW.runSystem
           (DW.cfold (\acc (Position x _) -> acc + realToFrac x) (0 :: Double)) w
-  printf "  %-10d %12.3f %10d  (checksum=%.0f)\n"
-    n (minimum ts :: Double) reps (ck :: Double)
+  let upd = minimum ts * fromIntegral half
+  printf "  %-10d %12.3f %10d  (build=%.0f, update=%.0f, checksum=%.0f)\n"
+    n (minimum ts :: Double) reps bld upd (ck :: Double)
   pure (minimum ts)
 
 main :: IO ()

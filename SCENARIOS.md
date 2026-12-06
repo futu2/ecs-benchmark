@@ -51,9 +51,10 @@ Two phases are reported separately, because they answer different questions:
   memory access and loop quality.
 
 Mixing them (as some ECS benchmarks do) hides the fact that a framework can be
-fast at one and slow at the other. The Haskell sides report the update phase
-only (`build_ns`/`update_ns` are `0` there) and are marked as such in the table;
-their timing is the `ns/visited` column.
+fast at one and slow at the other. All four toolchains report both: the Haskell
+drivers print `build=` (one construction of the world, or one per width/size in
+a sweep) and `update=` (one pass of the timed query) on the same row as the
+checksum, and are timed with a monotonic clock.
 
 ### What the checksum is
 

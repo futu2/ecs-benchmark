@@ -19,8 +19,7 @@ module Main (main) where
 
 import Apecs
 import Control.Monad (forM_, replicateM, when)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Generic as G
 import qualified Data.Vector.Generic.Mutable as GM
 import qualified Data.Vector.Unboxed as U
@@ -43,11 +42,11 @@ nRuns = 8
 
 timeIt :: IO () -> IO Double
 timeIt act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral nEntity
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral nEntity
 
 shuffle :: Int -> IO (UM.IOVector Int)
 shuffle n = do
@@ -67,16 +66,20 @@ shuffle n = do
 
 main :: IO ()
 main = do
+  t0 <- getMonotonicTimeNSec
   w <- initWorld
   eids <- UM.new nEntity
   runSystem
     ( forM_ [0 .. nEntity - 1] $ \i -> do
+        -- Dense ids in a fresh world: id == i, so the value goes in the spawn
+        -- call instead of a second set.
         e <- newEntity (Scalar (fromIntegral i))
         let Entity eid = e
-        set e (Scalar (fromIntegral eid))
         liftIO (UM.unsafeWrite eids i eid)
     )
     w
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   order <- shuffle nEntity
   let writeAll = do
         let go !i !acc
@@ -100,6 +103,7 @@ main = do
         go 0 (0 :: Double)
   ck <- checksum
   printf "  checksum %.0f\n" (ck :: Double)
-  printf "  random-write %6.3f ns/lookup  (checksum=%.0f)\n"
-    (minimum ts :: Double) ck
+  let upd = minimum ts * fromIntegral nEntity
+  printf "  random-write %6.3f ns/lookup  (build=%.0f, update=%.0f, checksum=%.0f)\n"
+    (minimum ts :: Double) bld upd ck
   putStrLn "  reference (RESULTS.md): hecs random-write 15.371"

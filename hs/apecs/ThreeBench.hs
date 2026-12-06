@@ -21,8 +21,7 @@ module Main (main) where
 
 import Apecs
 import Control.Monad (forM_, replicateM, replicateM_)
-import qualified Data.Time.Clock as Clock
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Generic as G
 import qualified Data.Vector.Generic.Mutable as GM
 import qualified Data.Vector.Unboxed as U
@@ -63,14 +62,15 @@ nRuns = 5
 
 timeIt :: Int -> IO () -> IO Double
 timeIt visited act = do
-  t0 <- Clock.getCurrentTime
+  t0 <- getMonotonicTimeNSec
   replicateM_ reps act
-  t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral visited
+  t1 <- getMonotonicTimeNSec
+  pure $ fromIntegral (t1 - t0)
+       / fromIntegral reps / fromIntegral visited
 
 main :: IO ()
 main = do
+  t0 <- getMonotonicTimeNSec
   w <- initWorld
   runSystem
     ( forM_ [0 .. worldSize - 1] $ \i ->
@@ -79,6 +79,8 @@ main = do
           else newEntity_ (Position (0, 0))
     )
     w
+  t1 <- getMonotonicTimeNSec
+  let bld = fromIntegral (t1 - t0) :: Double
   let step = runSystem
         (cmap (\(Velocity (vx, vy), Position (px, py), Health h) ->
                  Position (px + vx, py + vy + h * 0.5)))
@@ -86,6 +88,7 @@ main = do
   step
   ck <- runSystem (cfold (\acc (Position (x, _)) -> acc + realToFrac x) (0 :: Double)) w
   ts <- replicateM nRuns (timeIt hits step)
-  printf "  three-components %6.3f ns/visited  (hits=%d, checksum=%.0f)\n"
-    (minimum ts :: Double) hits ck
+  let upd = minimum ts * fromIntegral hits
+  printf "  three-components %6.3f ns/visited  (hits=%d, build=%.0f, update=%.0f, checksum=%.0f)\n"
+    (minimum ts :: Double) hits bld upd ck
   putStrLn "  reference (RESULTS.md, hecs 0.11): three-components 0.764"
