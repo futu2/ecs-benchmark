@@ -895,7 +895,7 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
 
 ![Peak resident memory of the built world](charts/memory.svg)
 
-`results/memory.txt`，由 `scripts/run-memory.sh` 采集（2026-12-06 19:14–19:24）。
+`results/memory.txt`，由 `scripts/run-memory.sh` 采集（2026-12-06 19:39–19:43）。
 口径是**进程峰值常驻内存 `VmHWM`**，从外部用 `GNU time -f %M` 读取，一个尺寸
 一个进程，不做绑核（内存不随负载变化）。它**包含语言运行时**：.NET 与 GHC 在
 建出第一个实体之前就有几十 MiB 的底噪，所以小尺寸测的是运行时，大尺寸测的才是
