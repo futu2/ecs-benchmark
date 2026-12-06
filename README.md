@@ -99,12 +99,32 @@ and not benchmarked here. hecs stays slower than that model would predict at
 
 ## Parallel iteration
 
-Not measured **in this table**. The core API now has `cmapPar`, and the Rust
-frameworks have their own parallel APIs, but a parallel row is a different
-measurement variable (thread count, pinning, work split) and is kept out of the
-single-core table on purpose. olmecs' parallel scaling is in the olmecs README;
-the old `parallel-*` rows were built on a kernel that has since been removed
-from the suite.
+![Speedup of the same loop with 8 workers](results/charts/parallel.svg)
+
+A separate protocol from the single-core table: the process is pinned to 8
+cores, each framework is allowed its own worker pool, and serial + parallel
+passes are measured in the same process on the same world. The number is
+**speedup over that framework's own serial pass**, not ns/entity against another
+framework; absolute per-pass time is in `results/parallel.txt`.
+
+| framework | 100 K | 1 M | 4 M |
+|---|---|---|---|
+| olmecs `cmapPar` | 2.32 | 3.97 | 2.94 |
+| bevy_ecs `par_iter` | **4.46** | **7.91** | 1.88 |
+| shipyard `par_iter` | 1.44 | 2.65 | 1.28 |
+| specs `par_join` | 3.57 | 4.74 | **3.74** |
+| legion `par_for_each_mut` | 1.35 | 4.41 | 1.84 |
+| bare Vec + rayon | 0.42 | 1.75 | 1.27 |
+
+At 1 M entities bevy reaches 7.9x on 8 workers; at 4 M every framework falls to
+1.3–3.7x because 32 MB of component data leaves L3. **The ranking changes with
+size**, which is why the axis is shown at three counts. specs is the most stable
+(3.6–4.7x). The bare floor is *slower* than serial at 100 K: rayon's dispatch
+cost is real, and a floor already at L3 bandwidth has little left to gain.
+
+hecs, flecs, apecs, fennecs and EnTT are absent rather than proxied: hecs 0.11 is
+single-threaded by design, the flecs 0.1.5 binding does not expose the C worker
+API, and the other three have no parallel iteration in the versions pinned here.
 
 ## What is measured
 
@@ -231,6 +251,7 @@ single `pos_vel` benchmark says hecs wins; adding `shapes-f32x8` and
 ./scripts/run.sh apecs                # apecs only
 ./scripts/run.sh cs                   # fennecs only
 ./scripts/run.sh cpp                  # EnTT only
+./scripts/run-parallel.sh             # parallel scaling, writes results/parallel.txt
 node scripts/plot.js                  # redraw results/charts/*.svg
 
 CPU=6 RUNS=5 ./scripts/run.sh         # override core and repeats
@@ -245,12 +266,13 @@ table, because they measure a different protocol:
 
 ```bash
 ./hs/build/CoreBench                  # core-API pos_vel, ns/update + ns/visited
-./hs/build/ParallelBench 1000000 30 -- +RTS -N12 -RTS
+./hs/build/ParallelBench 1000000 +RTS -N8 -RTS   # one parallel row
 ```
 
 `CoreBench` is the single-scenario workload the olmecs checkout used to carry;
-`ParallelBench` compares `cmapPar` against serial `cmap` across worker counts.
-They live in `hs/bench/` with the scenario drivers.
+`ParallelBench` prints one `olmecs|threads|entities|serial|parallel|speedup|
+checksum` row, and `scripts/run-parallel.sh` collects it with the Rust parallel
+rows. They live in `hs/bench/` with the scenario drivers.
 
 ## Measurement protocol
 
@@ -301,8 +323,9 @@ cs/FennecsBench/   the fennecs (C#) driver, one process per scenario
 cpp/EnttBench/     the EnTT (C++) driver, one process per scenario
 scripts/build.sh   build every side
 scripts/run.sh     run every scenario, write the table
-scripts/plot.js    read the table, write charts (dependency-free SVG)
-results/           output tables
+scripts/run-parallel.sh  parallel protocol (8 cores), writes results/parallel.txt
+scripts/plot.js    read the tables, write charts (dependency-free SVG)
+results/           output tables (table.txt single-core, parallel.txt parallel)
 results/charts/    the charts embedded at the top of this file
 ```
 
@@ -320,10 +343,9 @@ opaque new binary blob.
 
 ## Honest limits
 
-- **Single-threaded table.** Every row is pinned to one core. olmecs now has
-  `cmapPar` (and the other frameworks have their own parallel APIs), but those
-  numbers are not in this table: a parallel row is a different measurement
-  protocol. See the olmecs README for `cmapPar` scaling.
+- **Single-threaded table.** Every row of `results/table.txt` is pinned to one
+  core. Parallel scaling is a separate protocol and table (`results/parallel.txt`,
+  §Parallel iteration above); it is not merged in.
 - **One machine.** The `scale-4000000` row and anything near a cache boundary
   depends on this machine's L3 size and TLB. Treat it as indicative.
 - **olmecs is x86-only** for its SIMD storages (GHC's NCG does not lower the

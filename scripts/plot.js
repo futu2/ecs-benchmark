@@ -465,7 +465,75 @@ function chartOverview(grid, W = 700, H = 380) {
 
 // ---------------------------------------------------------------- main
 
+// ---------------------------------------------------------------- chart 6
+// Parallel speedup over each framework's own serial pass, 8 workers.
+
+function loadParallel(file) {
+  const grid = {};
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    if (!line || line.startsWith("framework|")) continue;
+    const [fw, , n, , , sp] = line.split("|");
+    if (!/^[0-9]+$/.test(n)) continue;
+    if (!Number.isFinite(Number(sp))) continue;
+    (grid[fw] = grid[fw] || {})[Number(n)] = Number(sp);
+  }
+  return grid;
+}
+
+function chartParallel(grid, W = 760, H = 420) {
+  const SIZES = [100000, 1000000, 4000000];
+  const COL = ["#9ecae1", "#1f77b4", "#e6550d"];
+  const rows = Object.keys(grid)
+    .sort((a, b) => (grid[b][1000000] || 0) - (grid[a][1000000] || 0));
+  const m = { l: 120, r: 140, t: 92, b: 46 };
+  const pw = W - m.l - m.r;
+  const rowH = 48;
+  const H2 = m.t + rows.length * rowH + m.b;
+  const max = 8;
+  const x = (v) => m.l + (v / max) * pw;
+
+  let b = "";
+  b += text(20, 26, "Parallel speedup over the same framework's serial pass", {
+    size: 15, weight: "600",
+  });
+  b += text(20, 44, "8 workers \u00b7 process pinned to 8 cores \u00b7 1.0 = no speedup \u00b7 intra-process", {
+    size: 11, fill: "#888",
+  });
+  for (let t = 0; t <= max; t += 2) {
+    b += line(x(t), m.t - 6, x(t), m.t + rows.length * rowH + 2, "#f0f0f0", 1, "2 3");
+    b += text(x(t), m.t + rows.length * rowH + 20, String(t), {
+      size: 10, fill: "#777", anchor: "middle",
+    });
+  }
+  b += line(x(1), m.t - 6, x(1), m.t + rows.length * rowH + 2, "#999", 1.6);
+  b += text(m.l + pw / 2, H2 - 10, "speedup over the framework's serial pass (x)", {
+    size: 11, fill: "#888", anchor: "middle",
+  });
+
+  rows.forEach((fw, i) => {
+    const y = m.t + i * rowH;
+    b += text(m.l - 10, y + 20, SHORT[fw] || fw, {
+      size: 12, fill: "#444", anchor: "end",
+      weight: fw === "olmecs" ? "700" : "normal",
+    });
+    SIZES.forEach((n, k) => {
+      const v = Math.min(grid[fw][n] || 0, max);
+      b += rect(m.l, y + 5 + k * 12, x(v) - m.l, 10, COL[k], { opacity: 0.9, rx: 2 });
+      b += text(x(v) + 5, y + 13 + k * 12, v.toFixed(2) + "x", { size: 9, fill: "#666" });
+    });
+  });
+  SIZES.forEach((n, k) => {
+    const lx = W - m.r + 20;
+    b += rect(lx, m.t - 32 + k * 16, 10, 10, COL[k], { rx: 2 });
+    b += text(lx + 16, m.t - 23 + k * 16, n === 100000 ? "100 K" : n === 1000000 ? "1 M" : "4 M", {
+      size: 10, fill: "#666",
+    });
+  });
+  return svg(W, H2, b);
+}
+
 function main() {
+  const PARALLEL = path.join(ROOT, "results", "parallel.txt");
   if (!fs.existsSync(TABLE)) {
     console.error(`missing ${TABLE} -- run scripts/run.sh first`);
     process.exit(1);
@@ -481,6 +549,9 @@ function main() {
 
     "overview.svg": chartOverview(grid),
   };
+  if (fs.existsSync(PARALLEL)) {
+    charts["parallel.svg"] = chartParallel(loadParallel(PARALLEL));
+  }
   for (const [name, body] of Object.entries(charts)) {
     fs.writeFileSync(path.join(OUTDIR, name), body);
     console.log(`  results/charts/${name}  ${(body.length / 1024).toFixed(1)} KB`);

@@ -228,9 +228,13 @@ frameworks can express.
 
 ## What is deliberately *not* measured
 
-- **Multi-threading in this table.** Every row is pinned to one core. olmecs
-  now has `cmapPar`, but its parallel scaling is measured separately (thread
-  count is a different variable from ECS design).
+- **Multi-threading in the single-core table.** Every row of
+  `results/table.txt` is pinned to one core. Parallel scaling is a separate
+  protocol and table (`results/parallel.txt`, README "Parallel iteration"):
+  pinned to 8 cores, each framework's own parallel API, speedup against that
+  framework's serial pass measured in the same process. Thread count and work
+  split are different measurement variables, so the rows are not merged.
+
 - **Serialisation.** Not an ECS core operation.
 - **Systems scheduling / dependency graphs.** Framework-specific; no common
   contract to compare against.

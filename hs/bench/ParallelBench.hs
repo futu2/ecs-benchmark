@@ -1,24 +1,25 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE TypeApplications #-}
 
--- | Parallel @cmap@ against serial @cmap@ on the pos_vel workload.
+-- | Multithreaded bulk iteration for olmecs, supplementary to the single-core
+-- table and written to @results/parallel.txt@.
 --
--- Run it with the threaded RTS and more than one capability:
+-- The workload is the same fused @pos += vel@ loop over @n@ entities; serial
+-- and @cmapParWith@ are measured in the same process on the same world, so the
+-- speedup is intra-process, not against a number from another window.
 --
--- > taskset -c 0-11 ./hs/build/ParallelBench -- +RTS -N12 -RTS
--- > taskset -c 0-11 ./hs/build/ParallelBench 4000000 +RTS -N12 -RTS
+-- Usage:
 --
--- Without @-threaded@ / @-N@ every row is serial, which is the honest result:
--- the library cannot create parallelism the RTS does not have.
+-- > ParallelBench <entities> +RTS -N<capabilities>
 --
--- This driver was moved here from olmecs' own @bench/@ tree, which no longer
--- carries benchmark code. It is supplementary to the single-core table in
--- @results/RESULTS.md@: parallel scaling is a different measurement protocol,
--- so its rows are deliberately not merged into @results/table.txt@.
+-- Output, one line:
+--
+-- > olmecs|threads|entities|serial_ns|parallel_ns|speedup|checksum
 module Main (main) where
 
-import Control.Monad (forM_, replicateM, replicateM_)
+import Control.Monad (forM_, replicateM)
 import qualified Data.Time.Clock as Clock
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import GHC.Conc (getNumCapabilities)
@@ -36,13 +37,12 @@ type World = O.World '[Position, Velocity]
 nRuns :: Int
 nRuns = 5
 
-timeIt :: Int -> Int -> IO () -> IO Double
-timeIt n reps act = do
+timeIt :: IO () -> IO Double
+timeIt act = do
   t0 <- Clock.getCurrentTime
-  replicateM_ reps act
+  act
   t1 <- Clock.getCurrentTime
-  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0)
-       * 1e9 / fromIntegral reps / fromIntegral n
+  pure $ realToFrac (utcTimeToPOSIXSeconds t1 - utcTimeToPOSIXSeconds t0) * 1e9
 
 build :: Int -> IO World
 build n = do
@@ -57,26 +57,20 @@ step = O.cmap (\(Velocity vx vy, Position px py) -> Position (px + vx) (py + vy)
 stepPar :: Int -> O.System World ()
 stepPar k = O.cmapParWith k (\(Velocity vx vy, Position px py) -> Position (px + vx) (py + vy))
 
-measure :: Int -> Int -> O.System World () -> World -> IO Double
-measure n reps sys w = do
+measure :: O.System World () -> World -> IO Double
+measure sys w = do
   let act = O.runSystem sys w
-  act
-  minimum <$> replicateM nRuns (timeIt n reps act)
+  act -- warm up
+  minimum <$> replicateM nRuns (timeIt act)
 
 main :: IO ()
 main = do
   as <- getArgs
   let n = case as of (x : _) -> read x; _ -> 1_000_000
-      reps = case drop 1 as of (x : _) -> read x; _ -> 30
   caps <- getNumCapabilities
   w <- build n
-  printf "entities: %d, capabilities: %d, reps: %d\n\n" n caps reps
-  printf "  %-12s %14s %10s\n" "workers" "ns/entity" "speedup"
-  tSerial <- measure n reps step w
-  printf "  %-12s %14.3f %10s\n" "serial" tSerial "1.00x"
-  forM_ [1, 2, 4, 8, 12] $ \k -> do
-    t <- measure n reps (stepPar k) w
-    printf "  %-12d %14.3f %9.2fx\n" k t (tSerial / t)
-  -- cmapPar 0: the library's own choice (all capabilities).
-  tAuto <- measure n reps (stepPar 0) w
-  printf "  %-12s %14.3f %9.2fx\n" "auto" tAuto (tSerial / tAuto)
+  tSerial <- measure step w
+  tPar <- measure (stepPar caps) w
+  ck <- O.runSystem (O.cfold (\acc (Position x _) -> acc + realToFrac x) (0 :: Double)) w
+  printf "olmecs|%d|%d|%.1f|%.1f|%.2f|%.1f\n"
+    caps n tSerial tPar (tSerial / tPar) ck

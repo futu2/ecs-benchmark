@@ -119,7 +119,7 @@ portable across these frameworks.
 | events / observers | no | no | n/a | yes | n/a |
 | resources / scheduler | no | no | n/a | yes | n/a |
 | hierarchy / relations | no | no | n/a | yes | partial |
-| parallel systems | no (separate §9) | yes | n/a | yes | n/a |
+| parallel systems | separate table (`parallel.txt`) | yes | n/a | yes | n/a |
 | world size scaling | yes | no | no | no | no |
 | memory footprint | no | no | no | no | no |
 

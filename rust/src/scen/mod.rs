@@ -6,7 +6,6 @@ pub mod common;
 pub mod hecs_scen;
 pub mod legion_scen;
 pub mod flecs_scen;
-pub mod parallel_scen;
 pub mod shipyard_scen;
 pub mod specs_scen;
 
@@ -174,14 +173,6 @@ fn dispatch(fw: &str, sc: &str, reps: usize) -> Option<Report> {
                 Some(shipyard_scen::run_scale(n.parse().expect("scale-<n>")))
             } else {
                 None
-            }
-        }
-        "parallel" => {
-            match sc {
-                "bevy" => Some(parallel_scen::run_bevy_parallel(reps)),
-                "shipyard" => Some(parallel_scen::run_shipyard_parallel(reps)),
-                "baseline" => Some(parallel_scen::run_baseline_parallel(reps)),
-                _ => None,
             }
         }
         "legion" => {

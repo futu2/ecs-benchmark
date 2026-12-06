@@ -25,3 +25,7 @@ codegen-units = 1
 # 0.921 ns/visited instead of 0.518 on identical source. LLVM loses unwind
 # information and spills the loop counter out of a register. Every figure
 # produced with it was too high by roughly 1.8x.
+
+[[bin]]
+name = "ecs-benchmark-par"
+path = "src/bin/parallel.rs"

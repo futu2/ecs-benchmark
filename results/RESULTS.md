@@ -2,7 +2,8 @@
 
 2026-12-06。11 个实现（10 个框架 + 一个裸 `Vec` 基线），26 个场景（18 个基础
 场景 + 8 个规模点，不含并行），`results/table.txt` 共 **286 个数据行**（加表头
-287 行）。本轮采集窗口 load 0.16 → 1.09。
+287 行）。本轮采集窗口 load 0.16 → 1.09。并行是另一套协议与另一张表
+(`results/parallel.txt`，§9)，不计入这 286 行。
 
 单位是 **ns / 每个实际被访问的实体**，越低越好。`update_ns` 是查询耗时，
 `build_ns` 是建世界耗时，分开报告——一个框架可以在一项上快、在另一项上慢。
@@ -756,37 +757,50 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
 
 ---
 
-## 9. 并行（olmecs-only，不在表内）
+## 9. 并行：8 workers，独立协议
 
-上表每一行仍是单核、`taskset -c 6`。olmecs 现在有 `cmapPar` / `cmapParWith`，
-把 `c -> c` 和两组件 join 的 fused loop 切成连续区间，交给 RTS capabilities；
-它和上表不是同一个测量协议，所以单独列在这里，不混进 26 个场景。
+![Speedup of the same loop with 8 workers](charts/parallel.svg)
 
-12 capabilities、`taskset -c 0-11`、`+RTS -N12`：
+`results/parallel.txt` 是**另一套协议**：进程钉在 8 个核（`taskset -c 0-7`），
+每个框架用自己的并行 API，serial 与 parallel 在**同一进程、同一世界**上测量。
+表里的数字是**对该框架自己 serial pass 的加速比**，不是跨框架的 ns/entity；
+绝对时间（每次 pass 的总 ns）在 `parallel.txt`。
 
-| 实体数 | 串行 | `cmapPar` auto | 加速 |
+| 框架 | 100 K | 1 M | 4 M |
 |---|---|---|---|
-| 10 K | 0.98 | 0.98（低于阈值，走串行） | 1.0x |
-| 100 K | 0.99 | 0.34 | **2.9x** |
-| 1 M | 0.99 | 0.19 | **5.1x** |
-| 4 M | 1.08 | 0.41 | **2.6x** |
+| olmecs `cmapPar` | 2.32 | 3.97 | 2.94 |
+| bevy_ecs `par_iter` | **4.46** | **7.91** | 1.88 |
+| shipyard `par_iter` | 1.44 | 2.65 | 1.28 |
+| specs `par_join` | 3.57 | 4.74 | **3.74** |
+| legion `par_for_each_mut` | 1.35 | 4.41 | 1.84 |
+| bare `Vec` + rayon | 0.42 | 1.75 | 1.27 |
 
-1 M 是 compute-bound 的最好情况；4 M 已经进入内存带宽 bound，加核不再线性。
-4 worker 在 1 M 是 ~3.8x，12 worker ~5.1x；4 M 两者都 ~2.6x。默认阈值 32 768
-实体、最小 chunk 8 192；显式 `cmapParWith k` 可以强制更小的世界并行。
+- **bevy 1 M 的 7.91x 是真实的并行吞吐**，但 4 M 掉到 1.88x：32 MB 组件工作集
+  离开 L3，8 个核一起等内存。它的 serial 每 pass 重建 query，parallel 复用
+  `QueryState`，speedup 里包含这部分口径差异（见下）。
+- **specs 最稳**（3.57/4.74/3.74），4 M 仍接近 4x；它的 `par_join` 按存储分块，
+  每块的数据局部性好。
+- **olmecs 2.32/3.97/2.94**：`cmapParWith 8` 把 fused loop 切成 8 段；4 M 时同样
+  受带宽限制。旧版 olmecs-only 表（100 K 2.9x / 1 M 5.1x / 4 M 2.6x）测的是
+  不同 hits 与采集口径，已删除，不与本表混用。
+- **bare floor 在 100 K 是 0.42x**：rayon 的唤醒/分块成本高于 100 K 实体的
+  并行收益；它在 1 M 是 1.75x，4 M 1.27x——floor 本身已在 L3 带宽上，能并行化的
+  余量本来就小。这不是 ECS 的错，也不是 rayon 的错，是工作集大小的形状。
 
-worker 是**持久**的：第一次调用创建线程，之后每次只付每个 chunk 一次 `MVar`
-put/take；调用线程自己也跑一个 chunk，所以 `k` 个 chunk 只用 `k-1` 个 worker
-线程加调用 capability。之前每次调用 fork k 个线程，在 100 K（每轮只有 ~50 us
-工作）上 fork 成本占 ~15%，1 M 上仍可见；换成持久池后 100 K 从 ~2.4x 到 ~2.9x、
-1 M 从 ~4.0x 到 ~5.1x。共享 `Chan` 的池版本实测更差（100 K/12 worker 只有
-1.4x），所以是每 worker 一个 `MVar` slot。
+三处口径必须记住：
 
-前提：`-threaded` + `+RTS -N`；迭代期间不能有其他线程 `insertC`/`deleteC`/
-`despawn`；body 必须是纯的（`cmapM` 没有并行版本）。只有两种 fused shape 有
-range 快路径；`Entity` 组和双输出组走通用 group loop，仍然并行，但每个实体多
-一次 `IORef` 读。实现见 olmecs 的 `Olmecs.System.cmapPar` 与
-`../ecs-benchmark/hs/bench/ParallelBench.hs`。
+1. **speedup 是对自家 serial pass**，不是跨框架比较 `parallel_ns`。跨框架比绝对
+   并行时间会把线程池默认值和查询重建策略当成框架性能。
+2. **8 workers 是固定的**（`taskset -c 0-7`，olmecs `+RTS -N8`；rayon/bevy 读
+   `available_parallelism`）。换 N 或去掉绑核会改变排序，这一列不可外推。
+3. **未实现的框架是 `n/a`，不是代理**：hecs 0.11 按设计是单线程；flecs 0.1.5 的
+   Rust binding 没暴露 C 的 worker API；apecs、fennecs、EnTT 在锁定版本里没有
+   并行迭代 API。
+
+本轮并行套件是一个**独立的 `ecs-benchmark-par` 二进制**，主二进制因此重新编译。
+对单核表做过交替 A/B（旧/新二进制各 best of 5，同一分钟）：hecs +0.1%、
+bevy −0.3%、shipyard +2.5%、baseline +4.4%、specs −6.8%；同一时刻用旧二进制重测，
+与表内数字本身已差 4–15%（机器状态），所以没有重采单核表。
 
 ## 附：`nix flake check` 与工具链
 
