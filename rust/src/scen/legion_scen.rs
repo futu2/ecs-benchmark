@@ -302,10 +302,9 @@ pub fn lifecycle(reps: usize) -> (f64, f64) {
     const RESPAWN: usize = N / 20;
 
     let mut best = f64::INFINITY;
-    let mut ck = 0.0;
+    let mut acc = 0.0f64;
     for _ in 0..RUNS {
         let t = std::time::Instant::now();
-        let mut acc = 0.0f64;
         for _ in 0..reps {
             let mut w = World::default();
             let pairs: Vec<(Pos, Vel)> = (0..N / 2).map(|_| (Pos(0.0, 0.0), Vel(1.0, 0.5))).collect();
@@ -327,9 +326,12 @@ pub fn lifecycle(reps: usize) -> (f64, f64) {
         let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
         if ns < best {
             best = ns;
-            ck = acc;
         }
     }
+    // Read the accumulator after the loop, not inside the best-of branch: it is
+    // a pure function of reps, and reading it on the winning sample only made
+    // the value depend on which run was fastest.
+    let ck = acc;
     (best, ck)
 }
 
@@ -350,7 +352,6 @@ pub fn run_lifecycle(reps: usize) -> Report {
 #[inline(never)]
 pub fn many_archetypes(mut w: World, reps: usize) -> (f64, f64) {
     let mut best = f64::INFINITY;
-    let mut ck = 0.0;
     for _ in 0..RUNS {
         let t = std::time::Instant::now();
         for _ in 0..reps {
@@ -362,14 +363,17 @@ pub fn many_archetypes(mut w: World, reps: usize) -> (f64, f64) {
         let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
         if ns < best {
             best = ns;
-            let mut q = <&Pos>::query();
-            let mut c = 0.0;
-            for p in q.iter(&w) {
-                c += p.0 as f64;
-            }
-            ck = c;
         }
     }
+    // Read back after the loop: summing inside the best-of branch made the value
+    // depend on which sample was fastest, and it summed the world as that sample
+    // left it. Every rep adds 1.0 to every entity, so the total is defined.
+    let mut q = <&Pos>::query();
+    let mut c = 0.0;
+    for p in q.iter(&w) {
+        c += p.0 as f64;
+    }
+    let ck = c;
     (best, ck)
 }
 

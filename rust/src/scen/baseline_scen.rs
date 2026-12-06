@@ -137,10 +137,9 @@ pub fn lifecycle_loop(reps: usize) -> (f64, f64) {
     const RESPAWN: usize = N / 20;
 
     let mut best = f64::INFINITY;
-    let mut ck = 0.0;
+    let mut acc = 0.0f64;
     for _ in 0..RUNS {
         let t = std::time::Instant::now();
-        let mut acc = 0.0f64;
         for _ in 0..reps {
             // build
             let mut px = vec![0.0f32; N];
@@ -157,9 +156,12 @@ pub fn lifecycle_loop(reps: usize) -> (f64, f64) {
         let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
         if ns < best {
             best = ns;
-            ck = acc;
         }
     }
+    // Read the accumulator after the loop, not inside the best-of branch: it is
+    // a pure function of reps, and reading it on the winning sample only made
+    // the value depend on which run was fastest.
+    let ck = acc;
     (best, ck)
 }
 
@@ -191,7 +193,6 @@ pub fn run_lifecycle(reps: usize) -> Report {
 pub fn many_arch_loop(mut bufs: Vec<Vec<f32>>, reps: usize) -> (f64, f64) {
     const PER: usize = 1000;
     let mut best = f64::INFINITY;
-    let mut ck = 0.0;
     for _ in 0..RUNS {
         let t = std::time::Instant::now();
         for _ in 0..reps {
@@ -204,9 +205,13 @@ pub fn many_arch_loop(mut bufs: Vec<Vec<f32>>, reps: usize) -> (f64, f64) {
         let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
         if ns < best {
             best = ns;
-            ck = bufs[0][0] as f64;
         }
     }
+    // First buffer, first element: the mutation adds one per rep, so this is
+    // 1 + reps whatever the sample order was. Reading it inside the best-of
+    // branch made the checksum depend on which run won, and it read a buffer
+    // that a later sample had already advanced.
+    let ck = bufs[0][0] as f64;
     (best, ck)
 }
 

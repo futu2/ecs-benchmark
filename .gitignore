@@ -35,3 +35,7 @@ cs/**/obj/
 
 # C++ build output (header-only EnTT; binary is not committed)
 cpp/**/build/
+
+# Per-run diagnostics (stderr of failing processes); results/runs.log is the
+# provenance and IS tracked.
+results/errors.log

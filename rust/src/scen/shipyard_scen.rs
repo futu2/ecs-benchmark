@@ -237,10 +237,9 @@ pub fn lifecycle(reps: usize) -> (f64, f64) {
     const RESPAWN: usize = N / 20;
 
     let mut best = f64::INFINITY;
-    let mut ck = 0.0;
+    let mut acc = 0.0f64;
     for _ in 0..RUNS {
         let t = std::time::Instant::now();
-        let mut acc = 0.0f64;
         for _ in 0..reps {
             let mut w = World::new();
             for i in 0..N {
@@ -273,9 +272,12 @@ pub fn lifecycle(reps: usize) -> (f64, f64) {
         let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
         if ns < best {
             best = ns;
-            ck = acc;
         }
     }
+    // Read the accumulator after the loop, not inside the best-of branch: it is
+    // a pure function of reps, and reading it on the winning sample only made
+    // the value depend on which run was fastest.
+    let ck = acc;
     (best, ck)
 }
 

@@ -1,0 +1,10 @@
+2026-12-06T14:46:45+08:00 side=hs sides="hs" cpu=6 runs=5 rows=26 load0=2.25 load1=1.82 commit=89f0ec7 olmecs=f787c6c rustc=none ghc=none gcc=none dotnet=none
+2026-12-06T14:46:49+08:00 side=apecs sides="apecs" cpu=6 runs=5 rows=26 load0=1.82 load1=1.92 commit=89f0ec7 olmecs=f787c6c rustc=none ghc=none gcc=none dotnet=none
+2026-12-06T14:50:44+08:00 side=cpp sides="cpp" cpu=6 runs=5 rows=26 load0=1.92 load1=1.09 commit=89f0ec7 olmecs=f787c6c rustc=none ghc=none gcc=none dotnet=none
+2026-12-06T14:50:45+08:00 side=cs sides="cs" cpu=6 runs=5 rows=26 load0=1.09 load1=1.09 commit=89f0ec7 olmecs=f787c6c rustc=none ghc=none gcc=none dotnet=none
+2026-12-06T16:14:44+08:00 side=rust sides="rust" cpu=6 runs=5 rows=182 load0=0.17 load1=1.64 commit=89f0ec7 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404
+2026-12-06T16:27:24+08:00 side=cs sides="cs" cpu=6 runs=5 rows=26 load0=1.64 load1=1.18 commit=89f0ec7 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404
+2026-12-06T16:34:11+08:00 side=hs sides="hs" cpu=6 runs=5 rows=26 load0=0.02 load1=0.80 commit=89f0ec7 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404
+2026-12-06T16:34:16+08:00 side=apecs sides="apecs" cpu=6 runs=5 rows=26 load0=0.80 load1=0.80 commit=89f0ec7 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404
+2026-12-06T16:38:19+08:00 side=cpp sides="cpp" cpu=6 runs=5 rows=26 load0=0.80 load1=1.00 commit=89f0ec7 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404
+2026-12-06T17:02:02+08:00 side=hs sides="hs" cpu=6 runs=2 rows=26 load0=0.13 load1=0.56 commit=89f0ec7 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404
