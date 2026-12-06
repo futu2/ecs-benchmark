@@ -74,12 +74,15 @@ build_hs() {
     dbargs=(-package-db "$GHC_PKG_DB")
   fi
 
+  # One object directory for the whole side: the library objects are the same
+  # for every driver, so GHC reuses them. Per-driver directories recompile all
+  # of olmecs once per driver (twelve times) on every rebuild.
   for src in "$root"/hs/bench/*.hs; do
     name=$(basename "$src" .hs)
     echo "   $name"
     "$ghc_bin" -O2 -threaded -rtsopts "${dbargs[@]}" \
       -i"$olmecs_src/src" \
-      -outputdir "$out/obj/$name" \
+      -outputdir "$out/obj" \
       -o "$out/$name" \
       "$src"
   done
@@ -104,12 +107,13 @@ build_apecs() {
 
   # apecs is compiled from source with -i, exactly like olmecs, so the package
   # database only has to provide the boot libraries and `vector`.
+  # Shared object directory, same reason as build_hs.
   for src in "$root"/hs/apecs/*.hs; do
     name=$(basename "$src" .hs)
     echo "   $name"
     "$ghc_bin" -O2 -threaded -rtsopts "${dbargs[@]}" \
       -i"$apecs_src/src" \
-      -outputdir "$out/obj/$name" \
+      -outputdir "$out/obj" \
       -o "$out/$name" \
       "$src"
   done

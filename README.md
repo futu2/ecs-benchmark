@@ -282,7 +282,8 @@ node scripts/plot.js                  # redraw results/charts/*.svg
 
 CPU=6 RUNS=5 ./scripts/run.sh         # override core and repeats
 ALLOW_PARTIAL=1 ./scripts/run.sh      # skip sides whose binary is not built
-RECORD_CHECKSUMS=1 ./scripts/run.sh   # re-record results/checksums.txt
+RECORD_CHECKSUMS=1 ./scripts/run.sh   # re-record results/checksums.txt from a run
+./scripts/record-checksums.sh         # record expectations from a finished table
 ```
 
 A run replaces `results/table.txt` only after every expected row exists and
@@ -327,7 +328,8 @@ deleted by the optimiser. An earlier version of the `scale` benchmark measured
 away. Every timed row prints a checksum read back after timing, and
 `scripts/run.sh` compares it against `results/checksums.txt`: a row that changed
 its checksum is a different experiment, and the run stops rather than write a
-table that mixes the two. Re-record deliberately with `RECORD_CHECKSUMS=1`.
+table that mixes the two. Re-record deliberately with `RECORD_CHECKSUMS=1`, or
+with `./scripts/record-checksums.sh` once a collection has finished.
 
 **5. Record the load — and the build.** Above ~1.5 the numbers move by tens of
 percent and the ordering can invert. `scripts/run.sh` appends the load, the
