@@ -69,6 +69,11 @@ pub const RA_WORLD: usize = 100_000;
 
 pub const HIT_PCTS: &[usize] = &[1, 10, 50, 90, 100];
 
+/// Entities in the `fragmentation` scenario: 100 archetypes of 50 entities.
+pub const FRAG_WORLD: usize = 5_000;
+pub const FRAG_ARCH: usize = 100;
+pub const FRAG_PER: usize = 50;
+
 /// Entities visited by `three-components`: the same 10% as the dense case.
 pub const THREE_HITS: usize = WORLD / 10;
 

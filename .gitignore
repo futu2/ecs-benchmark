@@ -31,3 +31,7 @@ dist-newstyle/
 .nuget/
 cs/**/bin/
 cs/**/obj/
+.nix-cache-home/
+
+# C++ build output (header-only EnTT; binary is not committed)
+cpp/**/build/

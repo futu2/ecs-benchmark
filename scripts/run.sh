@@ -57,10 +57,11 @@ RUST_BIN=rust/target/release/ecs-benchmark
 HS_BIN=hs/build
 APECS_BIN=hs/build-apecs
 CS_BIN=cs/FennecsBench/bin/Release/net10.0/ecs-benchmark-fennecs.dll
+CPP_BIN=cpp/EnttBench/build/entt-benchmark
 
 rust_frameworks="baseline hecs bevy shipyard specs legion flecs"
-cs_scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 three-components multi-query structural random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000"
-scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 three-components multi-query structural random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000 scale-4000000 scale-16000000 scale-32000000 scale-64000000"
+cs_scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 three-components multi-query structural spawn bulk-spawn random-write fragmentation random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000"
+scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 three-components multi-query structural spawn bulk-spawn random-write fragmentation random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000 scale-4000000 scale-16000000 scale-32000000 scale-64000000"
 
 {
   echo "framework|scenario|build_ns|update_ns|ns_per_visited|checksum"
@@ -153,6 +154,33 @@ parse_hs() {
       printf "%s|%s|0|0|%s|%s\n", fw, name, t, ck
       next
     }
+    # spawn  33.1 ns/entity  (hits=10000, checksum=10000)
+    #
+    # spawn and bulk-spawn are build-only: the build is the operation under
+    # test, so it is reported in the update column like `lifecycle`. The
+    # Haskell side prints n/a for bulk-spawn, because neither olmecs nor apecs
+    # has a batch spawn API above the per-entity constructor.
+    /^  spawn +[0-9.]+ ns\/entity/ {
+      ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
+      printf "%s|spawn|0|0|%s|%s\n", fw, $2, ck
+      next
+    }
+    /^  bulk-spawn n\/a/ {
+      printf "%s|bulk-spawn|n/a|n/a|n/a|n/a\n", fw
+      next
+    }
+    # random-write  21.6 ns/lookup  (checksum=...)
+    /^  random-write +[0-9.]+ ns\/lookup/ {
+      ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
+      printf "%s|random-write|0|0|%s|%s\n", fw, $2, ck
+      next
+    }
+    # fragmentation  9.1 ns/entity  (hits=5000, checksum=...)
+    /^  fragmentation +[0-9.]+ ns\/entity/ {
+      ck = $0; sub(/.*checksum=/, "", ck); sub(/\).*/, "", ck)
+      printf "%s|fragmentation|0|0|%s|%s\n", fw, $2, ck
+      next
+    }
     # f32xN     0.127 ns/visited   -- checksum comes from the read-back line
     /^  f32x[0-9]+ +[0-9.]+ ns\/visited/ {
       ck = (ck_shape == "" ? "n/a" : ck_shape)
@@ -243,13 +271,13 @@ run_hs_group() {
 if [ "$which_side" = "all" ] || [ "$which_side" = "hs" ]; then
   echo "== olmecs =="
   run_hs_group "olmecs" "$HS_BIN" \
-    SparseBench ShapesBench ThreeBench MultiBench StructuralBench WorldBench RandomBench LifecycleBench ScaleBench
+    SparseBench ShapesBench ThreeBench MultiBench StructuralBench SpawnBench RandomWriteBench FragmentationBench WorldBench RandomBench LifecycleBench ScaleBench
 fi
 
 if [ "$which_side" = "all" ] || [ "$which_side" = "apecs" ]; then
   echo "== apecs =="
   run_hs_group "apecs 0.10.1" "$APECS_BIN" \
-    SparseBench ShapesBench ThreeBench MultiBench StructuralBench WorldBench RandomBench LifecycleBench ScaleBench
+    SparseBench ShapesBench ThreeBench MultiBench StructuralBench SpawnBench RandomWriteBench FragmentationBench WorldBench RandomBench LifecycleBench ScaleBench
   # apecs' Map store stops at 1 M entities (see hs/apecs/ScaleBench.hs), so the
   # larger scale points are honestly absent rather than measured in a different
   # configuration. Fill them in as n/a -- but only if the drivers actually ran,
@@ -259,6 +287,21 @@ if [ "$which_side" = "all" ] || [ "$which_side" = "apecs" ]; then
       grep -q "^apecs 0.10.1|$sc|" "$NEW_OUT" \
         || echo "apecs 0.10.1|$sc|n/a|n/a|n/a|n/a" >> "$NEW_OUT"
     done
+  fi
+fi
+
+
+if [ "$which_side" = "all" ] || [ "$which_side" = "cpp" ]; then
+  echo "== EnTT =="
+  if [ -x "$CPP_BIN" ]; then
+    for sc in $scenarios; do
+      line=$(best_of "$CPP_BIN" "$sc")
+      case "$line" in \|n/a*) line="EnTT 4.0|$sc|n/a|n/a|n/a|n/a" ;; esac
+      echo "$line" >> "$NEW_OUT"
+      printf "  %-22s %s\n" "$sc" "$(echo "$line" | cut -d"|" -f5)"
+    done
+  else
+    echo "missing $CPP_BIN -- run scripts/build.sh cpp" >&2
   fi
 fi
 

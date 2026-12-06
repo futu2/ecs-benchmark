@@ -815,3 +815,161 @@ pub fn run_structural(reps: usize) -> Report {
         checksum: ck,
     }
 }
+
+// ------------------------------------------------------------------- spawn
+
+fn build_spawn() -> World {
+    let mut w = World::new();
+    w.component::<Pos>();
+    w.component::<Vel>();
+    for i in 0..WORLD {
+        w.entity()
+            .add::<Pos>().set(Pos { x: 0.0, y: 0.0 })
+            .add::<Vel>().set(Vel { x: 1.0 + i as f32, y: 0.5 });
+    }
+    w
+}
+
+pub fn run_spawn(_reps: usize) -> Report {
+    let (build_ns, w) = time_ns(build_spawn);
+    let mut ck = 0.0;
+    let f = w.filter_builder().with_components::<(Pos, Vel)>().build();
+    f.iter(|it| {
+        ck = it.count() as f64;
+    });
+    Report {
+        framework: "flecs 0.1",
+        scenario: "spawn",
+        build_ns: 0.0,
+        update_ns: build_ns,
+        visited: WORLD as f64,
+        checksum: ck,
+    }
+}
+
+// ------------------------------------------------------------- random-write
+
+pub fn run_random_write(reps: usize) -> Report {
+    let mut w = World::new();
+    w.component::<OnlyPos>();
+    let mut ents = Vec::with_capacity(RA_WORLD);
+    for i in 0..RA_WORLD {
+        ents.push(
+            w.entity()
+                .add::<OnlyPos>()
+                .set(OnlyPos { x: i as f32, y: 0.0 }),
+        );
+    }
+    let order = lcg_permutation(RA_WORLD, 0x5EED);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for &i in &order {
+                    // `Entity::get_mut` is flecs' single-entity mutable access;
+                    // Entity is Copy, so a copy can take the mutable borrow.
+                    let mut e = ents[i];
+                    e.get_mut::<OnlyPos>().x += 1.0;
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    for &i in order.iter().take(100) {
+        ck += ents[i].get::<OnlyPos>().x as f64;
+    }
+    Report {
+        framework: "flecs 0.1",
+        scenario: "random-write",
+        build_ns: 0.0,
+        update_ns,
+        visited: RA_WORLD as f64,
+        checksum: ck,
+    }
+}
+
+// ----------------------------------------------------------- fragmentation
+
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct T0;
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct T1;
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct T2;
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct T3;
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct T4;
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct T5;
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
+pub struct T6;
+
+fn build_frag() -> World {
+    let mut w = World::new();
+    w.component::<Pos>();
+    w.component::<Vel>();
+    w.component::<T0>();
+    w.component::<T1>();
+    w.component::<T2>();
+    w.component::<T3>();
+    w.component::<T4>();
+    w.component::<T5>();
+    w.component::<T6>();
+    for i in 0..FRAG_WORLD {
+        let a = i % FRAG_ARCH;
+        let mut e = w
+            .entity()
+            .add::<Pos>().set(Pos { x: 0.0, y: 0.0 })
+            .add::<Vel>().set(Vel { x: 1.0, y: 0.5 });
+        if (a & 1) != 0 { e = e.add::<T0>(); }
+        if (a & 2) != 0 { e = e.add::<T1>(); }
+        if (a & 4) != 0 { e = e.add::<T2>(); }
+        if (a & 8) != 0 { e = e.add::<T3>(); }
+        if (a & 16) != 0 { e = e.add::<T4>(); }
+        if (a & 32) != 0 { e = e.add::<T5>(); }
+        if (a & 64) != 0 { e = e.add::<T6>(); }
+    }
+    w
+}
+
+pub fn run_fragmentation(reps: usize) -> Report {
+    let (build_ns, mut w) = time_ns(build_frag);
+    let mut best = f64::INFINITY;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            let f = w.filter_builder().with_components::<(Pos, Vel)>().build();
+            f.iter(|it| {
+                let mut positions = it.field::<Pos>(1);
+                let velocities = it.field::<Vel>(2);
+                for i in 0..it.count() {
+                    let p = positions.get_mut(i);
+                    let v = velocities.get(i);
+                    p.x += v.x;
+                    p.y += v.y;
+                }
+            });
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    let mut ck = 0.0;
+    let f = w.filter_builder().with_components::<(Pos, Vel)>().build();
+    f.iter(|it| {
+        let ps = it.field::<Pos>(1);
+        for i in 0..it.count() {
+            ck += ps.get(i).x as f64;
+        }
+    });
+    Report {
+        framework: "flecs 0.1",
+        scenario: "fragmentation",
+        build_ns,
+        update_ns: best,
+        visited: FRAG_WORLD as f64,
+        checksum: ck,
+    }
+}

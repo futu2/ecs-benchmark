@@ -386,3 +386,90 @@ pub fn run_multi(reps: usize) -> Report {
         checksum,
     }
 }
+
+// ------------------------------------------------------------ random-write
+
+/// The `random-access` workload, but each lookup mutates the component.
+#[inline(never)]
+pub fn random_write_loop(data: &mut [f32], order: &[usize], reps: usize) -> (f64, f64) {
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for &i in order {
+                    data[i] += 1.0;
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let ck = order.iter().take(100).map(|&i| data[i] as f64).sum();
+    (update_ns, ck)
+}
+
+pub fn run_random_write(reps: usize) -> Report {
+    let (build_ns, mut data) = time_ns(|| (0..RA_WORLD).map(|i| i as f32).collect::<Vec<f32>>());
+    let order = lcg_permutation(RA_WORLD, 0x5EED);
+    let (update_ns, checksum) = random_write_loop(&mut data, &order, reps);
+    Report {
+        framework: "rust baseline",
+        scenario: "random-write",
+        build_ns,
+        update_ns,
+        visited: RA_WORLD as f64,
+        checksum,
+    }
+}
+
+// ---------------------------------------------------------- fragmentation
+
+/// 100 flat arrays, one query walking all of them.
+///
+/// The floor for `fragmentation`: no archetype list, no mask test, just 100
+/// segments of 50 entities walked in sequence. Each entity is `[px, py, vx, vy]`
+/// interleaved, so the arithmetic is the same two-component add.
+#[inline(never)]
+pub fn frag_loop(mut bufs: Vec<Vec<f32>>, reps: usize) -> (f64, f64) {
+    let mut best = f64::INFINITY;
+    let mut ck = 0.0;
+    for _ in 0..RUNS {
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            for b in bufs.iter_mut() {
+                for i in 0..FRAG_PER {
+                    b[4 * i] += b[4 * i + 2];
+                    b[4 * i + 1] += b[4 * i + 3];
+                }
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / reps as f64;
+        if ns < best {
+            best = ns;
+        }
+    }
+    ck = bufs.iter().map(|b| b[0] as f64).sum();
+    (best, ck)
+}
+
+pub fn run_fragmentation(reps: usize) -> Report {
+    let (build_ns, bufs) = time_ns(|| {
+        (0..FRAG_ARCH)
+            .map(|_| {
+                let mut b = vec![0.0f32; FRAG_PER * 4];
+                for i in 0..FRAG_PER {
+                    b[4 * i + 2] = 1.0;
+                    b[4 * i + 3] = 0.5;
+                }
+                b
+            })
+            .collect::<Vec<_>>()
+    });
+    let (update_ns, checksum) = frag_loop(bufs, reps);
+    Report {
+        framework: "rust baseline",
+        scenario: "fragmentation",
+        build_ns,
+        update_ns,
+        visited: FRAG_WORLD as f64,
+        checksum,
+    }
+}

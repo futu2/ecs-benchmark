@@ -584,3 +584,166 @@ pub fn run_structural(reps: usize) -> Report {
         checksum: ck,
     }
 }
+
+// ------------------------------------------------------------------- spawn
+
+/// Build 10000 entities with `Pos` and `Vel`, one at a time. The build is the
+/// operation under test, so it is reported in the update column like
+/// `lifecycle`; `ns/visited` is the per-entity construction cost.
+pub fn run_spawn(_reps: usize) -> Report {
+    let (build_ns, w) = time_ns(|| build_pairs(WORLD, WORLD));
+    let ck = w.query::<&Pos>().iter().count() as f64;
+    Report {
+        framework: "hecs 0.11",
+        scenario: "spawn",
+        build_ns: 0.0,
+        update_ns: build_ns,
+        visited: WORLD as f64,
+        checksum: ck,
+    }
+}
+
+/// Build 10000 entities through `spawn_batch`, hecs' bulk path.
+pub fn run_bulk_spawn(_reps: usize) -> Report {
+    let (build_ns, w) = time_ns(|| {
+        let mut w = hecs::World::new();
+        // `spawn_batch` returns a lazy iterator that spawns as it is consumed;
+        // `count` drains it so the timing covers the whole batch.
+        w.spawn_batch(
+            (0..WORLD).map(|i| (Pos(0.0, 0.0), Vel(1.0 + i as f32, 0.5))),
+        )
+        .count();
+        w
+    });
+    let ck = w.query::<&Pos>().iter().count() as f64;
+    Report {
+        framework: "hecs 0.11",
+        scenario: "bulk-spawn",
+        build_ns: 0.0,
+        update_ns: build_ns,
+        visited: WORLD as f64,
+        checksum: ck,
+    }
+}
+
+// ------------------------------------------------------------- random-write
+
+#[inline(never)]
+pub fn random_write(
+    w: &mut hecs::World,
+    order: &[usize],
+    entities: &[hecs::Entity],
+    reps: usize,
+) -> (f64, f64) {
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for &i in order {
+                    // `EntityRef::get::<&mut T>` is hecs' single-entity mutable
+                    // borrow; the runtime borrow check is part of the API.
+                    if let Ok(e) = w.entity(entities[i]) {
+                        if let Some(mut p) = e.get::<&mut OnlyPos>() {
+                            p.0 += 1.0;
+                        }
+                    }
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    for &i in order.iter().take(100) {
+        if let Ok(e) = w.entity(entities[i]) {
+            if let Some(p) = e.get::<&OnlyPos>() {
+                ck += p.0 as f64;
+            }
+        }
+    }
+    (update_ns, ck)
+}
+
+pub fn run_random_write(reps: usize) -> Report {
+    let mut w = hecs::World::new();
+    let mut ents = Vec::with_capacity(RA_WORLD);
+    for i in 0..RA_WORLD {
+        ents.push(w.spawn((OnlyPos(i as f32, 0.0),)));
+    }
+    let order = lcg_permutation(RA_WORLD, 0x5EED);
+    let (update_ns, checksum) = random_write(&mut w, &order, &ents, reps);
+    Report {
+        framework: "hecs 0.11",
+        scenario: "random-write",
+        build_ns: 0.0,
+        update_ns,
+        visited: RA_WORLD as f64,
+        checksum,
+    }
+}
+
+// ----------------------------------------------------------- fragmentation
+
+#[derive(Clone, Copy)]
+pub struct T0(pub i32);
+#[derive(Clone, Copy)]
+pub struct T1(pub i32);
+#[derive(Clone, Copy)]
+pub struct T2(pub i32);
+#[derive(Clone, Copy)]
+pub struct T3(pub i32);
+#[derive(Clone, Copy)]
+pub struct T4(pub i32);
+#[derive(Clone, Copy)]
+pub struct T5(pub i32);
+#[derive(Clone, Copy)]
+pub struct T6(pub i32);
+
+fn build_frag() -> hecs::World {
+    let mut w = hecs::World::new();
+    for i in 0..FRAG_WORLD {
+        let a = i % FRAG_ARCH;
+        let e = w.spawn((Pos(0.0, 0.0), Vel(1.0, 0.5)));
+        // 100 of the 128 tag subsets, so the same logical world has 100
+        // archetypes instead of one.
+        if a & 1 != 0 { w.insert_one(e, T0(0)).unwrap(); }
+        if a & 2 != 0 { w.insert_one(e, T1(0)).unwrap(); }
+        if a & 4 != 0 { w.insert_one(e, T2(0)).unwrap(); }
+        if a & 8 != 0 { w.insert_one(e, T3(0)).unwrap(); }
+        if a & 16 != 0 { w.insert_one(e, T4(0)).unwrap(); }
+        if a & 32 != 0 { w.insert_one(e, T5(0)).unwrap(); }
+        if a & 64 != 0 { w.insert_one(e, T6(0)).unwrap(); }
+    }
+    w
+}
+
+#[inline(never)]
+pub fn frag(mut w: hecs::World, reps: usize) -> (f64, f64) {
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for (p, v) in &mut w.query::<(&mut Pos, &Vel)>() {
+                    p.0 += v.0;
+                    p.1 += v.1;
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    for p in w.query::<&Pos>().iter() {
+        ck += p.0 as f64;
+    }
+    (update_ns, ck)
+}
+
+pub fn run_fragmentation(reps: usize) -> Report {
+    let (build_ns, w) = time_ns(build_frag);
+    let (update_ns, checksum) = frag(w, reps);
+    Report {
+        framework: "hecs 0.11",
+        scenario: "fragmentation",
+        build_ns,
+        update_ns,
+        visited: FRAG_WORLD as f64,
+        checksum,
+    }
+}

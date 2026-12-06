@@ -27,6 +27,7 @@ const ORDER = [
   "shipyard 0.11",
   "legion 0.4",
   "flecs 0.1",
+  "EnTT 4.0",
   "specs 0.20",
   "apecs 0.10.1",
   "fennecs 0.7.3",
@@ -42,6 +43,7 @@ const SHORT = {
   "shipyard 0.11": "shipyard",
   "legion 0.4": "legion",
   "flecs 0.1": "flecs",
+  "EnTT 4.0": "EnTT",
   "specs 0.20": "specs",
   "apecs 0.10.1": "apecs",
   "fennecs 0.7.3": "fennecs",
@@ -56,6 +58,7 @@ const COLOR = {
   "shipyard 0.11": "#756bb1",
   "legion 0.4": "#d62728",
   "flecs 0.1": "#8c564b",
+  "EnTT 4.0": "#006d77",
   "specs 0.20": "#bcbd22",
   "apecs 0.10.1": "#17becf",
   "fennecs 0.7.3": "#e377c2",
@@ -233,7 +236,9 @@ function chartRatios(grid, W = 880, H = 620) {
   const scenarios = [
     "sparse-1", "sparse-10", "sparse-50", "sparse-90", "sparse-100",
     "shapes-f32x2", "shapes-f32x4", "shapes-f32x8",
-    "three-components", "multi-query", "structural", "random-access", "lifecycle", "many-archetypes",
+    "three-components", "multi-query", "structural",
+    "spawn", "bulk-spawn", "random-write", "fragmentation",
+    "random-access", "lifecycle", "many-archetypes",
   ];
   const others = ORDER.filter((f) => f !== "olmecs");
 
@@ -408,10 +413,14 @@ function chartShapes(grid, W = 880, H = 450) {
 }
 
 function chartOverview(grid, W = 700, H = 380) {
+  // The geometric mean is over iteration scenarios only: `spawn` and
+  // `bulk-spawn` are build-only (their ns/visited is construction cost), so
+  // averaging them with query costs would mix two different operations.
   const scenarios = [
     "sparse-1", "sparse-10", "sparse-50", "sparse-90", "sparse-100",
     "shapes-f32x2", "shapes-f32x4", "shapes-f32x8",
-    "three-components", "multi-query", "structural", "random-access", "lifecycle", "many-archetypes",
+    "three-components", "multi-query", "structural",
+    "random-write", "fragmentation", "random-access", "lifecycle", "many-archetypes",
   ];
   const rows = COMPETITORS.map((fw) => {
     const vs = scenarios.map((s) => grid[fw] && grid[fw][s]).filter((v) => v);
@@ -427,8 +436,8 @@ function chartOverview(grid, W = 700, H = 380) {
   const max = Math.max(...rows.map((r) => r.gm)) * 1.05;
 
   let b = "";
-  b += text(20, 26, "Geometric mean across the 14 base scenarios", { size: 15, weight: "600" });
-  b += text(20, 44, "ns per visited entity \u00b7 lower is better \u00b7 a single summary, not a verdict", {
+  b += text(20, 26, "Geometric mean across the 16 iteration scenarios", { size: 15, weight: "600" });
+  b += text(20, 44, "ns per visited entity \u00b7 lower is better \u00b7 spawn/bulk-spawn excluded (build-only)", {
     size: 11, fill: "#888",
   });
 

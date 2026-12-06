@@ -66,6 +66,62 @@ fn dispatch(fw: &str, sc: &str, reps: usize) -> Option<Report> {
         };
     }
 
+    // Build-only and single-entity scenarios are dispatched here, because they
+    // are shared across the per-framework `if let` chains below.
+    match sc {
+        "spawn" => {
+            return match fw {
+                // The bare-array baseline has no entity layer, so there is
+                // nothing to spawn.
+                "baseline" => None,
+                "hecs" => Some(hecs_scen::run_spawn(reps)),
+                "bevy" => Some(bevy_scen::run_spawn(reps)),
+                "shipyard" => Some(shipyard_scen::run_spawn(reps)),
+                "specs" => Some(specs_scen::run_spawn(reps)),
+                "legion" => Some(legion_scen::run_spawn(reps)),
+                "flecs" => Some(flecs_scen::run_spawn(reps)),
+                _ => None,
+            };
+        }
+        "bulk-spawn" => {
+            return match fw {
+                "hecs" => Some(hecs_scen::run_bulk_spawn(reps)),
+                "bevy" => Some(bevy_scen::run_bulk_spawn(reps)),
+                "shipyard" => Some(shipyard_scen::run_bulk_spawn(reps)),
+                "legion" => Some(legion_scen::run_bulk_spawn(reps)),
+                // specs, flecs, olmecs and apecs have no batch spawn API above
+                // the per-entity constructor. `apecs`/`olmecs` are filled in as
+                // `n/a` by the Haskell side; the reasons are in SCENARIOS.md.
+                _ => None,
+            };
+        }
+        "random-write" => {
+            return match fw {
+                "specs" => None,
+                "baseline" => Some(baseline_scen::run_random_write(reps)),
+                "hecs" => Some(hecs_scen::run_random_write(reps)),
+                "bevy" => Some(bevy_scen::run_random_write(reps)),
+                "shipyard" => Some(shipyard_scen::run_random_write(reps)),
+                "legion" => Some(legion_scen::run_random_write(reps)),
+                "flecs" => Some(flecs_scen::run_random_write(reps)),
+                _ => None,
+            };
+        }
+        "fragmentation" => {
+            return match fw {
+                "baseline" => Some(baseline_scen::run_fragmentation(reps)),
+                "hecs" => Some(hecs_scen::run_fragmentation(reps)),
+                "bevy" => Some(bevy_scen::run_fragmentation(reps)),
+                "shipyard" => Some(shipyard_scen::run_fragmentation(reps)),
+                "specs" => Some(specs_scen::run_fragmentation(reps)),
+                "legion" => Some(legion_scen::run_fragmentation(reps)),
+                "flecs" => Some(flecs_scen::run_fragmentation(reps)),
+                _ => None,
+            };
+        }
+        _ => {}
+    }
+
     let pct = |s: &str| -> Option<usize> { s.strip_prefix("sparse-")?.parse().ok() };
 
     match fw {

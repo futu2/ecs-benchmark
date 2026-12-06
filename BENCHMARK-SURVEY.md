@@ -85,6 +85,11 @@ when this document was written, so it is listed as a reference for
 | `sparse-1 … 100` | fraction of entities with both components |
 | `shapes-f32x2/4/8` | component width |
 | `three-components` | 3-component join, generic group path |
+| `multi-query` | four queries per frame, per-query setup |
+| `structural` | add / remove a component per cycle |
+| `spawn` / `bulk-spawn` | per-entity vs batch construction (build only) |
+| `random-write` | single-entity write by id, shuffled order |
+| `fragmentation` | 100 archetypes × 50 entities |
 | `random-access` | single-entity lookup by id, read only |
 | `lifecycle` | spawn / despawn / respawn churn |
 | `many-archetypes` | 8 component sets, one-component query |
@@ -98,17 +103,17 @@ portable across these frameworks.
 
 | axis | this repo | ecs_bench | hecs benches | bevy benches | EnTT |
 |---|---|---|---|---|---|
-| build / spawn throughput | partial (`lifecycle`) | yes | yes | yes | yes |
-| bulk spawn | no | no | yes | yes | yes |
+| build / spawn throughput | yes (`spawn`, `bulk-spawn`) | yes | yes | yes | yes |
+| bulk spawn | yes | no | yes | yes | yes |
 | despawn / free list | partial | no | yes | yes | yes |
 | add / remove component | yes (baseline/apecs n/a) | no | yes | yes | yes |
 | query width 3+ | partial (3) | no | partial | yes | yes |
 | component width | yes | no | no | yes | partial |
 | sparse hit rate | yes | no | no | partial | no |
-| fragmentation (many small archetypes) | partial (8 × 1000) | no | yes (100 × 50) | yes | yes |
-| query setup / prepared query | no | no | yes | yes | yes |
+| fragmentation (many small archetypes) | yes (100 × 50) | no | yes (100 × 50) | yes | yes |
+| query setup / prepared query | partial (natural path) | no | yes | yes | yes |
 | single-entity read | yes | no | yes | yes | yes |
-| single-entity write | no | no | partial | yes | yes |
+| single-entity write | yes | no | partial | yes | yes |
 | tags / filters | no | no | partial | yes | yes |
 | change detection | no | no | n/a | yes | n/a |
 | events / observers | no | no | n/a | yes | n/a |
@@ -170,26 +175,38 @@ This is the cheapest way to show the difference between "cached query" and
 "query constructed every frame", and it is what Bevy and hecs both benchmark
 separately.
 
-### 4. `bulk-spawn` (P1)
+### 4. `bulk-spawn` (P1, done)
 
 Spawn 10000 entities with one call where the API offers a batch path
-(`spawn_batch`, `extend`, `add_entities`), otherwise fall back to the individual
-spawn loop and label that. Why: scene loading and prefab instantiation are
-batch operations; the existing `lifecycle` measures the per-entity path by
-design.
+(`spawn_batch`, `extend`, `bulk_add_entity`, `EntityTemplate.Spawn`), otherwise
+fall back to the individual spawn loop and label that. Why: scene loading and
+prefab instantiation are batch operations; the existing `lifecycle` measures the
+per-entity path by design.
 
-### 5. `random-write` (P2)
+Done as two rows: `spawn` (per-entity control, every framework with entities)
+and `bulk-spawn` (only the frameworks with a batch path: hecs, bevy, shipyard,
+legion, EnTT, fennecs). Five cells are `n/a`, with the API reason recorded in
+`SCENARIOS.md` — baseline (no entities), specs (bulk id reservation only),
+olmecs/apecs (no batch spawn above the per-entity constructor), flecs 0.1.5 (the
+Rust binding exposes no bulk create).
+
+### 5. `random-write` (P2, done)
 
 The `random-access` workload, but each lookup mutates the component instead of
 reading it. Why: a write dirties a cache line and may trigger change detection;
 a read does not. `specs` has no by-id mutable access in its public API, so that
 cell is `n/a`.
 
-### 6. `fragmentation` (P2)
+### 6. `fragmentation` (P2, done)
 
-hecs' 100 archetypes × 50 entities, queried with and without a prepared query.
-The current `many-archetypes` is 8 × 1000, which is enough to punish a bad query
-planner but not enough to punish a bad cache layout.
+hecs' 100 archetypes × 50 entities. The current `many-archetypes` is 8 × 1000,
+which is enough to punish a bad query planner but not enough to punish a bad
+cache layout.
+
+Implemented as the natural per-frame query path for every framework, so the row
+is expressible everywhere. The prepared-query sub-measurement (hecs'
+`PreparedQuery`, bevy's cached `QueryState`) is recorded in `RESULTS.md` rather
+than becoming a table row only some frameworks can fill.
 
 ## What this suite should *not* add
 
@@ -217,7 +234,7 @@ The rules in `SCENARIOS.md` still apply. In particular:
 5. one scenario per process, pinned core, best of N, load recorded;
 6. any `n/a` gets a one-line reason in `SCENARIOS.md`.
 
-## Current change
+## Previous change (2026-12-05)
 
 `three-components`, `multi-query` and `structural` are now implemented in every driver: Rust
 baseline + hecs, bevy, shipyard, specs, legion, flecs, plus olmecs and apecs.
@@ -253,3 +270,44 @@ flecs 206.52. apecs and baseline are `n/a` for the reasons recorded in
 The remaining scenarios above are listed in priority order so the next round can
 pick them up without re-doing this survey.
 
+
+## Current change (2026-12-06)
+
+The four scenarios above are implemented, and the table gained a tenth and
+eleventh column: **fennecs is joined by EnTT 4.0 (C++)**, so the suite is now
+26 scenarios (18 base + 8 scale sizes) across 11 implementations.
+
+Coverage after this round:
+
+| gap from the matrix | now |
+|---|---|
+| bulk spawn | `spawn` + `bulk-spawn` (five documented `n/a`) |
+| single-entity write | `random-write` (`specs` `n/a`) |
+| fragmentation | `fragmentation`: 100 × 50, every framework |
+| query setup | `fragmentation` measures the natural per-frame path; prepared-query deltas are in `RESULTS.md` |
+
+What the new rows show, in one line each (ns/entity; the full table is in
+`results/table.txt`):
+
+- **`fragmentation` is where archetype designs pay**: hecs goes from 0.263 on
+  `many-archetypes` (8 archetypes) to 1.060 here (100 archetypes of 50), a 4.0x
+  step; olmecs moves from 0.616 to 0.912 (1.5x) because it has one store per
+  component, not one table per component set.
+- **`spawn` vs `bulk-spawn` is a real 1.7–5.7x axis**: hecs 42.8 → 24.5,
+  bevy 118.5 → 58.3, shipyard 73.9 → 22.3, legion 262.5 → 46.1. A benchmark that only reports the
+  per-entity path hides the API that scene loading actually uses.
+- **`random-write` is not `random-access` + epsilon**: hecs 14.3 read versus
+  15.5 write, bevy 11.1 → 14.3, shipyard 37.2 → 23.4, legion 14.8 → 41.3 —
+  the write paths differ by design, not by a constant.
+- **EnTT 4.0 lands where its storage design says it should**: second on
+  `random-access` (5.745, behind apecs' tuned cache at 1.814), first on
+  `lifecycle` (25.838), competitive on `structural` (14.758) and
+  `many-archetypes` (0.459), but 1.553 on `sparse-100` against hecs 0.525 —
+  its `view` does a sparse-set lookup for the second component per entity,
+  while hecs walks a contiguous table. That is EnTT's default view, not its `group` optimisation, and
+  `RESULTS.md` says so next to the number.
+
+Remaining axes from the matrix are **tags/filters, change detection, events,
+resources, hierarchy and memory footprint**. The first is expressible in most
+frameworks; the rest are framework-specific and the survey's recommendation
+("What this suite should *not* add") still stands.

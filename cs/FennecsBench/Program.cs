@@ -8,6 +8,8 @@ using fennecs;
 
 const int WORLD = 10_000;
 const int RA_WORLD = 100_000;
+const int FRAG_WORLD = 5_000;
+const int FRAG_ARCH = 100;
 const int RUNS = 5;
 
 var reps = int.TryParse(Environment.GetEnvironmentVariable("UPDATE_REPS"), out var r) ? r : 2000;
@@ -20,6 +22,10 @@ var report = scenario switch
     "three-components" => RunThree(reps),
     "multi-query" => RunMulti(reps),
     "structural" => RunStructural(reps),
+    "spawn" => RunSpawn(reps),
+    "bulk-spawn" => RunBulkSpawn(reps),
+    "random-write" => RunRandomWrite(reps),
+    "fragmentation" => RunFragmentation(reps),
     "random-access" => RunRandom(reps),
     "lifecycle" => RunLifecycle(reps),
     "many-archetypes" => RunMany(reps),
@@ -398,6 +404,87 @@ static Report RunScale(string scenario, int reps)
     return Make(scenario, buildNs, updateNs, half, ck);
 }
 
+static Report RunSpawn(int reps)
+{
+    World? world = null;
+    var buildNs = TimeNs(() => { world = BuildPairs(WORLD, WORLD); });
+    var w = world!;
+    return Make("spawn", 0, buildNs, WORLD, w.Count);
+}
+
+static Report RunBulkSpawn(int reps)
+{
+    World? world = null;
+    var buildNs = TimeNs(() =>
+    {
+        var w = new World(WORLD + 1);
+        using var template = w.Template();
+        template.Add(new Pos(0, 0));
+        template.Add(new Vel(1, 0.5f));
+        template.Spawn(WORLD);
+        world = w;
+    });
+    var w = world!;
+    return Make("bulk-spawn", 0, buildNs, WORLD, w.Count);
+}
+
+static Report RunRandomWrite(int reps)
+{
+    World? world = null;
+    Entity[] ents = [];
+    var buildNs = TimeNs(() =>
+    {
+        var w = new World(RA_WORLD + 1);
+        ents = new Entity[RA_WORLD];
+        for (var i = 0; i < RA_WORLD; i++) ents[i] = w.Spawn().Add(new OnlyPos(i));
+        world = w;
+    });
+    var order = Permutation(RA_WORLD, 0x5EED);
+    var updateNs = BestOf(RUNS, () =>
+    {
+        for (var i = 0; i < reps; i++)
+            foreach (var j in order) ents[j].Ref<OnlyPos>().X += 1.0f;
+    }) / reps;
+    var ck = 0.0;
+    for (var i = 0; i < 100; i++) ck += ents[order[i]].Ref<OnlyPos>().X;
+    return Make("random-write", 0, updateNs, RA_WORLD, ck);
+}
+
+static Report RunFragmentation(int reps)
+{
+    World? world = null;
+    var buildNs = TimeNs(() =>
+    {
+        var w = new World(FRAG_WORLD + 1);
+        for (var i = 0; i < FRAG_WORLD; i++)
+        {
+            var a = i % FRAG_ARCH;
+            var e = w.Spawn().Add(new Pos(0, 0)).Add(new Vel(1, 0.5f));
+            if ((a & 1) != 0) e.Add(new T0(0));
+            if ((a & 2) != 0) e.Add(new T1(0));
+            if ((a & 4) != 0) e.Add(new T2(0));
+            if ((a & 8) != 0) e.Add(new T3(0));
+            if ((a & 16) != 0) e.Add(new T4(0));
+            if ((a & 32) != 0) e.Add(new T5(0));
+            if ((a & 64) != 0) e.Add(new T6(0));
+        }
+        world = w;
+    });
+    var w = world!;
+    var updateNs = BestOf(RUNS, () =>
+    {
+        for (var i = 0; i < reps; i++)
+            w.Stream<Vel, Pos>().For(static (ref Vel v, ref Pos p) =>
+            {
+                p.X += v.X;
+                p.Y += v.Y;
+            });
+    }) / reps;
+    var ck = 0.0;
+    w.Stream<Pos>().For((ref Pos p) => ck += p.X);
+    return Make("fragmentation", buildNs, updateNs, FRAG_WORLD, ck);
+}
+
 static int[] Permutation(int n, ulong seed)
 {
     var v = new int[n];
@@ -423,7 +510,9 @@ static void Warm()
         .Add(new OnlyPos(0)).Add(new Tag(1)).Add(new Exact(true))
         .Add(new P4(0, 0, 0, 0)).Add(new V4(1, 1, 1, 1))
         .Add(new P8(0, 0, 0, 0, 0, 0, 0, 0)).Add(new V8(1, 1, 1, 1, 1, 1, 1, 1))
-        .Add(new Qa(0, 0)).Add(new Qb(1, 1)).Add(new Qc(2, 2)).Add(new Qd(3, 3));
+        .Add(new Qa(0, 0)).Add(new Qb(1, 1)).Add(new Qc(2, 2)).Add(new Qd(3, 3))
+        .Add(new T0(0)).Add(new T1(0)).Add(new T2(0)).Add(new T3(0))
+        .Add(new T4(0)).Add(new T5(0)).Add(new T6(0));
     w.Stream<Vel, Pos>().For(static (ref Vel v, ref Pos p) => { p.X += v.X; p.Y += v.Y; });
     w.Stream<Pos>().For(static (ref Pos p) => p.X += 1);
     w.Stream<Vel, Pos, Health>().For(static (ref Vel v, ref Pos p, ref Health h) => p.X += v.X + h.H);
@@ -437,6 +526,13 @@ static void Warm()
     e.Remove<Vel>();
     e.Add(new Vel(1, 0.5f));
     var _ = e.Ref<OnlyPos>().X;
+    e.Ref<OnlyPos>().X += 1;
+    using (var tpl = w.Template())
+    {
+        tpl.Add(new Pos(0, 0));
+        tpl.Add(new Vel(1, 0.5f));
+        tpl.Spawn(4);
+    }
     var __ = w.Query<Vel>().Stream().Count;
 }
 record Report(string Framework, string Scenario, double BuildNs, double UpdateNs, double Visited, double Checksum)
@@ -459,4 +555,11 @@ record struct Qa(float X, float Y);
 record struct Qb(float X, float Y);
 record struct Qc(float X, float Y);
 record struct Qd(float X, float Y);
+record struct T0(int V);
+record struct T1(int V);
+record struct T2(int V);
+record struct T3(int V);
+record struct T4(int V);
+record struct T5(int V);
+record struct T6(int V);
 

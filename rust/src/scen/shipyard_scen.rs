@@ -52,10 +52,7 @@ pub fn sparse(w: shipyard::World, reps: usize) -> (f64, f64) {
         });
         ns / reps as f64
     });
-    let mut ck = 0.0;
-    w.run(|pos: View<Pos>| {
-        pos.iter().for_each(|p| ck += p.0 as f64);
-    });
+    let ck = w.run(|pos: View<Pos>| pos.iter().count()) as f64;
     (update_ns, ck)
 }
 
@@ -586,6 +583,153 @@ pub fn run_structural(reps: usize) -> Report {
         build_ns,
         update_ns,
         visited: hits as f64,
+        checksum: ck,
+    }
+}
+
+// ------------------------------------------------------------------- spawn
+
+pub fn run_spawn(_reps: usize) -> Report {
+    use shipyard::*;
+    let (build_ns, w) = time_ns(|| {
+        let mut world = World::new();
+        for i in 0..WORLD {
+            world.add_entity((Pos(0.0, 0.0), Vel(1.0 + i as f32, 0.5)));
+        }
+        world
+    });
+    let ck = w.run(|pos: View<Pos>| pos.iter().count()) as f64;
+    Report {
+        framework: "shipyard 0.11",
+        scenario: "spawn",
+        build_ns: 0.0,
+        update_ns: build_ns,
+        visited: WORLD as f64,
+        checksum: ck,
+    }
+}
+
+/// Build 10000 entities through `bulk_add_entity`, shipyard's bulk path.
+pub fn run_bulk_spawn(_reps: usize) -> Report {
+    use shipyard::*;
+    let (build_ns, w) = time_ns(|| {
+        let mut world = World::new();
+        world
+            .bulk_add_entity(
+                (0..WORLD).map(|i| (Pos(0.0, 0.0), Vel(1.0 + i as f32, 0.5))),
+            )
+            .count();
+        world
+    });
+    let ck = w.run(|pos: View<Pos>| pos.iter().count()) as f64;
+    Report {
+        framework: "shipyard 0.11",
+        scenario: "bulk-spawn",
+        build_ns: 0.0,
+        update_ns: build_ns,
+        visited: WORLD as f64,
+        checksum: ck,
+    }
+}
+
+// ------------------------------------------------------------- random-write
+
+pub fn run_random_write(reps: usize) -> Report {
+    use shipyard::*;
+    let mut world = World::new();
+    let mut ents = Vec::with_capacity(RA_WORLD);
+    for i in 0..RA_WORLD {
+        ents.push(world.add_entity((OnlyPos(i as f32, 0.0),)));
+    }
+    let order = lcg_permutation(RA_WORLD, 0x5EED);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for &i in &order {
+                    if let Ok(mut p) = world.get::<&mut OnlyPos>(ents[i]) {
+                        p.0 += 1.0;
+                    }
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    for &i in order.iter().take(100) {
+        if let Ok(p) = world.get::<&OnlyPos>(ents[i]) {
+            ck += p.0 as f64;
+        }
+    }
+    Report {
+        framework: "shipyard 0.11",
+        scenario: "random-write",
+        build_ns: 0.0,
+        update_ns,
+        visited: RA_WORLD as f64,
+        checksum: ck,
+    }
+}
+
+// ----------------------------------------------------------- fragmentation
+
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct T0(pub i32);
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct T1(pub i32);
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct T2(pub i32);
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct T3(pub i32);
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct T4(pub i32);
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct T5(pub i32);
+#[derive(shipyard::Component, Clone, Copy)]
+pub struct T6(pub i32);
+
+fn build_frag() -> shipyard::World {
+    use shipyard::*;
+    let mut world = World::new();
+    for i in 0..FRAG_WORLD {
+        let a = i % FRAG_ARCH;
+        let e = world.add_entity((Pos(0.0, 0.0), Vel(1.0, 0.5)));
+        if (a & 1) != 0 { world.add_component(e, (T0(0),)); }
+        if (a & 2) != 0 { world.add_component(e, (T1(0),)); }
+        if (a & 4) != 0 { world.add_component(e, (T2(0),)); }
+        if (a & 8) != 0 { world.add_component(e, (T3(0),)); }
+        if (a & 16) != 0 { world.add_component(e, (T4(0),)); }
+        if (a & 32) != 0 { world.add_component(e, (T5(0),)); }
+        if (a & 64) != 0 { world.add_component(e, (T6(0),)); }
+    }
+    world
+}
+
+pub fn run_fragmentation(reps: usize) -> Report {
+    use shipyard::*;
+    let (build_ns, w) = time_ns(build_frag);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                w.run(|mut pos: ViewMut<Pos>, vel: View<Vel>| {
+                    (&mut pos, &vel).iter().for_each(|(p, v)| {
+                        p.0 += v.0;
+                        p.1 += v.1;
+                    });
+                });
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    w.run(|pos: View<Pos>| {
+        pos.iter().for_each(|p| ck += p.0 as f64);
+    });
+    Report {
+        framework: "shipyard 0.11",
+        scenario: "fragmentation",
+        build_ns,
+        update_ns,
+        visited: FRAG_WORLD as f64,
         checksum: ck,
     }
 }

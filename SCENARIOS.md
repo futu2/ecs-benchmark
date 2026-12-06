@@ -159,6 +159,73 @@ Two cells are `n/a` for API reasons, not workload shortcuts:
   the closest operation would delete the whole entity, which is a different
   workload.
 
+### 10. `spawn` — per-entity construction
+
+10000 entities, each built with `Position(0, 0)` and `Velocity(1 + i, 0.5)`,
+one entity at a time through the framework's own constructor. This is a
+build-only scenario: the build is the operation under test, so it is reported
+in the `update` column (as `lifecycle` reports its cycle there) and
+`ns/visited` is the per-entity construction cost. `rust baseline` is `n/a`
+because it has no entity layer.
+
+Purpose: the control for `bulk-spawn`. A batch path is only interesting next to
+the per-entity path; `lifecycle`'s build is not reported, so without this row
+there is nothing to compare a batch number against.
+
+### 11. `bulk-spawn` — batch construction
+
+The same final world, built through the framework's batch API where one exists:
+`spawn_batch` (hecs, bevy), `bulk_add_entity` (shipyard), `extend` (legion),
+`create(range)` + `insert` (EnTT), `EntityTemplate.Spawn(n)` (fennecs).
+Reported like `spawn`.
+
+Cells that are `n/a` for API reasons:
+
+- `rust baseline` has no entity layer.
+- `specs 0.20` can reserve a range of entity ids in bulk (`create_iter`), but
+  components are still inserted one entity at a time. That is the per-entity
+  path under another name, so it is not measured as a batch path.
+- `olmecs` and `apecs 0.10.1` have no batch spawn above the per-entity
+  constructor. olmecs' `newWorld capacity hint` pre-sizes the stores but still
+  requires one `spawn`/`insertC` per entity; apecs has only `newEntity_`.
+- `flecs 0.1.5`'s Rust binding exposes no bulk create; the C API has
+  `ecs_bulk_init`, but reaching it would measure a layer the binding does not
+  offer.
+
+Purpose: scene loading and prefab instantiation are batch operations. The
+existing `lifecycle` measures the per-entity path by design.
+
+### 12. `random-write` — single-entity writes
+
+The `random-access` workload, but each lookup mutates the component instead of
+reading it: 100000 entities with `OnlyPos(i)`, shuffled by the same LCG
+(seed `0x5EED`) as every other driver, each visited entity gets `x += 1`.
+
+Purpose: a write dirties a cache line and has to go back through the store (and
+may trigger change detection); a read does not. `specs` is `n/a` because it has
+no by-id mutable access in its public API — the same reason it is `n/a` on
+`random-access`.
+
+### 13. `fragmentation` — many small archetypes
+
+5000 entities spread over 100 archetypes of 50 entities each (`i % 100`). Every
+entity carries `Position` and `Velocity`; archetype `a` additionally carries
+`T0 … T6` for each bit set in `a` — 100 of the 128 possible subsets. The query
+mutates `Position` with `Velocity` in every archetype, so all 5000 are visited.
+
+Purpose: `many-archetypes` is 8 archetypes × 1000 entities, which punishes a bad
+query planner but not a bad cache layout. This row is 100 archetypes × 50, the
+shape hecs' own suite uses. For archetype engines it measures per-archetype
+iteration and cache locality; for sparse-set engines the storage does not
+depend on archetype count, so the row should stay flat against
+`many-archetypes` — and it does.
+
+The table row is the **natural per-frame path** (a query acquired each frame),
+which is what a game loop pays. `hecs`' `PreparedQuery` and bevy's cached
+`QueryState` make the amortised cost lower; that difference is recorded in
+`results/RESULTS.md` rather than turned into a table row that only some
+frameworks can express.
+
 ## What is deliberately *not* measured
 
 - **Multi-threading in this table.** Every row is pinned to one core. olmecs

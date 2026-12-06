@@ -133,19 +133,34 @@ build_cs() {
   ) || return 1
   echo "   $root/cs/FennecsBench/bin/Release/net10.0/ecs-benchmark-fennecs.dll"
 }
+
+build_cpp() {
+  echo "== C++ (EnTT) =="
+  if [ -z "${ENTT_INCLUDE:-}" ] || ! command -v g++ >/dev/null 2>&1; then
+    echo "   g++/EnTT not found. Enter the dev shell first: nix develop" >&2
+    return 1
+  fi
+  # Header-only EnTT: the driver compiles against $ENTT_INCLUDE, and the
+  # compiler version is part of the measurement protocol just like rustc's.
+  "$root/cpp/EnttBench/build.sh" || return 1
+  echo "   $root/cpp/EnttBench/build/entt-benchmark"
+}
+
 case "$what" in
   rust) build_rust ;;
   hs) build_hs ;;
   apecs) build_apecs ;;
   cs) build_cs ;;
+  cpp) build_cpp ;;
   all)
     build_rust
     build_hs
     build_apecs
     build_cs
+    build_cpp
     ;;
   *)
-    echo "usage: $0 [all|rust|hs|apecs|cs]" >&2
+    echo "usage: $0 [all|rust|hs|apecs|cs|cpp]" >&2
     exit 2
     ;;
 esac

@@ -32,8 +32,9 @@ fn main() {
             eprintln!("usage: ecs-benchmark <framework> <scenario>");
             eprintln!();
             eprintln!("frameworks: baseline hecs bevy shipyard specs");
-            eprintln!("scenarios:  sparse-<pct>  shapes-f32x<N>  three-components  multi-query  random-access");
-            eprintln!("            lifecycle  many-archetypes  scale-<n>");
+            eprintln!("scenarios:  sparse-<pct>  shapes-f32x<N>  three-components  multi-query");
+            eprintln!("            structural  spawn  bulk-spawn  random-write  fragmentation");
+            eprintln!("            random-access  lifecycle  many-archetypes  scale-<n>");
             std::process::exit(2);
         }
     }

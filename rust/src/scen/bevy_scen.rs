@@ -594,3 +594,145 @@ pub fn run_structural(reps: usize) -> Report {
         checksum: ck,
     }
 }
+
+// ------------------------------------------------------------------- spawn
+
+pub fn run_spawn(_reps: usize) -> Report {
+    let (build_ns, mut w) = time_ns(|| build_pairs(WORLD, WORLD));
+    let ck = {
+        let mut q = w.query::<&Pos>();
+        q.iter(&w).count() as f64
+    };
+    Report {
+        framework: "bevy_ecs 0.20",
+        scenario: "spawn",
+        build_ns: 0.0,
+        update_ns: build_ns,
+        visited: WORLD as f64,
+        checksum: ck,
+    }
+}
+
+/// Build 10000 entities through `spawn_batch`, bevy's bulk path.
+pub fn run_bulk_spawn(_reps: usize) -> Report {
+    let (build_ns, mut w) = time_ns(|| {
+        let mut w = World::new();
+        w.spawn_batch(
+            (0..WORLD).map(|i| (Pos(0.0, 0.0), Vel(1.0 + i as f32, 0.5))),
+        )
+        .count();
+        w
+    });
+    let ck = {
+        let mut q = w.query::<&Pos>();
+        q.iter(&w).count() as f64
+    };
+    Report {
+        framework: "bevy_ecs 0.20",
+        scenario: "bulk-spawn",
+        build_ns: 0.0,
+        update_ns: build_ns,
+        visited: WORLD as f64,
+        checksum: ck,
+    }
+}
+
+// ------------------------------------------------------------- random-write
+
+pub fn run_random_write(reps: usize) -> Report {
+    let mut w = World::new();
+    let mut ents = Vec::with_capacity(RA_WORLD);
+    for i in 0..RA_WORLD {
+        ents.push(w.spawn(OnlyPos(i as f32, 0.0)).id());
+    }
+    let order = lcg_permutation(RA_WORLD, 0x5EED);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for &i in &order {
+                    if let Some(mut p) = w.get_mut::<OnlyPos>(ents[i]) {
+                        p.0 += 1.0;
+                    }
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    for &i in order.iter().take(100) {
+        if let Some(p) = w.get::<OnlyPos>(ents[i]) {
+            ck += p.0 as f64;
+        }
+    }
+    Report {
+        framework: "bevy_ecs 0.20",
+        scenario: "random-write",
+        build_ns: 0.0,
+        update_ns,
+        visited: RA_WORLD as f64,
+        checksum: ck,
+    }
+}
+
+// ----------------------------------------------------------- fragmentation
+
+#[derive(Component)]
+pub struct T0(pub i32);
+#[derive(Component)]
+pub struct T1(pub i32);
+#[derive(Component)]
+pub struct T2(pub i32);
+#[derive(Component)]
+pub struct T3(pub i32);
+#[derive(Component)]
+pub struct T4(pub i32);
+#[derive(Component)]
+pub struct T5(pub i32);
+#[derive(Component)]
+pub struct T6(pub i32);
+
+fn build_frag() -> World {
+    let mut w = World::new();
+    for i in 0..FRAG_WORLD {
+        let a = i % FRAG_ARCH;
+        let mut e = w.spawn(Pos(0.0, 0.0));
+        e.insert(Vel(1.0, 0.5));
+        if (a & 1) != 0 { e.insert(T0(0)); }
+        if (a & 2) != 0 { e.insert(T1(0)); }
+        if (a & 4) != 0 { e.insert(T2(0)); }
+        if (a & 8) != 0 { e.insert(T3(0)); }
+        if (a & 16) != 0 { e.insert(T4(0)); }
+        if (a & 32) != 0 { e.insert(T5(0)); }
+        if (a & 64) != 0 { e.insert(T6(0)); }
+    }
+    w
+}
+
+pub fn run_fragmentation(reps: usize) -> Report {
+    let (build_ns, mut w) = time_ns(build_frag);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                let mut q = w.query::<(&Vel, &mut Pos)>();
+                for (v, mut p) in q.iter_mut(&mut w) {
+                    p.0 += v.0;
+                    p.1 += v.1;
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    let mut q = w.query::<&Pos>();
+    for p in q.iter(&w) {
+        ck += p.0 as f64;
+    }
+    Report {
+        framework: "bevy_ecs 0.20",
+        scenario: "fragmentation",
+        build_ns,
+        update_ns,
+        visited: FRAG_WORLD as f64,
+        checksum: ck,
+    }
+}

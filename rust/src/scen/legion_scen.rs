@@ -610,3 +610,154 @@ pub fn run_structural(reps: usize) -> Report {
         checksum: ck,
     }
 }
+
+// ------------------------------------------------------------------- spawn
+
+/// Build 10000 entities with `World::push`, one at a time.
+pub fn run_spawn(_reps: usize) -> Report {
+    let (build_ns, w) = time_ns(|| {
+        let mut w = World::default();
+        for i in 0..WORLD {
+            w.push((Pos(0.0, 0.0), Vel(1.0 + i as f32, 0.5)));
+        }
+        w
+    });
+    let ck = {
+        let mut q = <&Pos>::query();
+        q.iter(&w).count() as f64
+    };
+    Report {
+        framework: "legion 0.4",
+        scenario: "spawn",
+        build_ns: 0.0,
+        update_ns: build_ns,
+        visited: WORLD as f64,
+        checksum: ck,
+    }
+}
+
+/// Build 10000 entities through `World::extend`, legion's bulk path.
+///
+/// legion requires a materialised component source, so the Vec is built inside
+/// the timed region — that is what its API makes the caller do.
+pub fn run_bulk_spawn(_reps: usize) -> Report {
+    let (build_ns, w) = time_ns(|| {
+        let mut w = World::default();
+        let pairs: Vec<(Pos, Vel)> = (0..WORLD)
+            .map(|i| (Pos(0.0, 0.0), Vel(1.0 + i as f32, 0.5)))
+            .collect();
+        w.extend(pairs);
+        w
+    });
+    let ck = {
+        let mut q = <&Pos>::query();
+        q.iter(&w).count() as f64
+    };
+    Report {
+        framework: "legion 0.4",
+        scenario: "bulk-spawn",
+        build_ns: 0.0,
+        update_ns: build_ns,
+        visited: WORLD as f64,
+        checksum: ck,
+    }
+}
+
+// ------------------------------------------------------------- random-write
+
+pub fn run_random_write(reps: usize) -> Report {
+    let mut w = World::default();
+    let mut ents = Vec::with_capacity(RA_WORLD);
+    for i in 0..RA_WORLD {
+        ents.push(w.push((OnlyPos(i as f32, 0.0),)));
+    }
+    let order = lcg_permutation(RA_WORLD, 0x5EED);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                for &i in &order {
+                    if let Ok(p) = w.entry(ents[i]).unwrap().get_component_mut::<OnlyPos>() {
+                        p.0 += 1.0;
+                    }
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    for &i in order.iter().take(100) {
+        if let Ok(p) = w.entry(ents[i]).unwrap().get_component::<OnlyPos>() {
+            ck += p.0 as f64;
+        }
+    }
+    Report {
+        framework: "legion 0.4",
+        scenario: "random-write",
+        build_ns: 0.0,
+        update_ns,
+        visited: RA_WORLD as f64,
+        checksum: ck,
+    }
+}
+
+// ----------------------------------------------------------- fragmentation
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct T0(pub i32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct T1(pub i32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct T2(pub i32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct T3(pub i32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct T4(pub i32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct T5(pub i32);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct T6(pub i32);
+
+fn build_frag() -> World {
+    let mut w = World::default();
+    for i in 0..FRAG_WORLD {
+        let a = i % FRAG_ARCH;
+        let e = w.push((Pos(0.0, 0.0), Vel(1.0, 0.5)));
+        if (a & 1) != 0 { w.entry(e).unwrap().add_component(T0(0)); }
+        if (a & 2) != 0 { w.entry(e).unwrap().add_component(T1(0)); }
+        if (a & 4) != 0 { w.entry(e).unwrap().add_component(T2(0)); }
+        if (a & 8) != 0 { w.entry(e).unwrap().add_component(T3(0)); }
+        if (a & 16) != 0 { w.entry(e).unwrap().add_component(T4(0)); }
+        if (a & 32) != 0 { w.entry(e).unwrap().add_component(T5(0)); }
+        if (a & 64) != 0 { w.entry(e).unwrap().add_component(T6(0)); }
+    }
+    w
+}
+
+pub fn run_fragmentation(reps: usize) -> Report {
+    let (build_ns, mut w) = time_ns(build_frag);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                let mut q = <(&mut Pos, &Vel)>::query();
+                for (p, v) in q.iter_mut(&mut w) {
+                    p.0 += v.0;
+                    p.1 += v.1;
+                }
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    let mut q = <&Pos>::query();
+    for p in q.iter(&w) {
+        ck += p.0 as f64;
+    }
+    Report {
+        framework: "legion 0.4",
+        scenario: "fragmentation",
+        build_ns,
+        update_ns,
+        visited: FRAG_WORLD as f64,
+        checksum: ck,
+    }
+}

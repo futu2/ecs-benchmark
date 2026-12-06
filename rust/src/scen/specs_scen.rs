@@ -711,3 +711,113 @@ pub fn run_structural(reps: usize) -> Report {
         checksum: ck,
     }
 }
+
+// ------------------------------------------------------------------- spawn
+
+pub fn run_spawn(_reps: usize) -> Report {
+    let (build_ns, w) = time_ns(|| build_pairs(WORLD, WORLD));
+    let ck = {
+        let pos = w.read_storage::<Pos>();
+        (&pos).join().count() as f64
+    };
+    Report {
+        framework: "specs 0.20",
+        scenario: "spawn",
+        build_ns: 0.0,
+        update_ns: build_ns,
+        visited: WORLD as f64,
+        checksum: ck,
+    }
+}
+
+// ----------------------------------------------------------- fragmentation
+
+pub struct T0(pub i32);
+impl Component for T0 { type Storage = VecStorage<T0>; }
+pub struct T1(pub i32);
+impl Component for T1 { type Storage = VecStorage<T1>; }
+pub struct T2(pub i32);
+impl Component for T2 { type Storage = VecStorage<T2>; }
+pub struct T3(pub i32);
+impl Component for T3 { type Storage = VecStorage<T3>; }
+pub struct T4(pub i32);
+impl Component for T4 { type Storage = VecStorage<T4>; }
+pub struct T5(pub i32);
+impl Component for T5 { type Storage = VecStorage<T5>; }
+pub struct T6(pub i32);
+impl Component for T6 { type Storage = VecStorage<T6>; }
+
+fn build_frag() -> World {
+    let mut w = World::new();
+    w.register::<Pos>();
+    w.register::<Vel>();
+    w.register::<T0>();
+    w.register::<T1>();
+    w.register::<T2>();
+    w.register::<T3>();
+    w.register::<T4>();
+    w.register::<T5>();
+    w.register::<T6>();
+    let ents: Vec<Entity> = w.entities().create_iter().take(FRAG_WORLD).collect();
+    let mut positions = w.write_storage::<Pos>();
+    let mut velocities = w.write_storage::<Vel>();
+    let mut t0 = w.write_storage::<T0>();
+    let mut t1 = w.write_storage::<T1>();
+    let mut t2 = w.write_storage::<T2>();
+    let mut t3 = w.write_storage::<T3>();
+    let mut t4 = w.write_storage::<T4>();
+    let mut t5 = w.write_storage::<T5>();
+    let mut t6 = w.write_storage::<T6>();
+    for (i, e) in ents.iter().enumerate() {
+        positions.insert(*e, Pos(0.0, 0.0)).unwrap();
+        velocities.insert(*e, Vel(1.0, 0.5)).unwrap();
+        let a = i % FRAG_ARCH;
+        if (a & 1) != 0 { t0.insert(*e, T0(0)).unwrap(); }
+        if (a & 2) != 0 { t1.insert(*e, T1(0)).unwrap(); }
+        if (a & 4) != 0 { t2.insert(*e, T2(0)).unwrap(); }
+        if (a & 8) != 0 { t3.insert(*e, T3(0)).unwrap(); }
+        if (a & 16) != 0 { t4.insert(*e, T4(0)).unwrap(); }
+        if (a & 32) != 0 { t5.insert(*e, T5(0)).unwrap(); }
+        if (a & 64) != 0 { t6.insert(*e, T6(0)).unwrap(); }
+    }
+    drop(positions);
+    drop(velocities);
+    drop(t0);
+    drop(t1);
+    drop(t2);
+    drop(t3);
+    drop(t4);
+    drop(t5);
+    drop(t6);
+    w
+}
+
+pub fn run_fragmentation(reps: usize) -> Report {
+    let (build_ns, mut w) = time_ns(build_frag);
+    // specs' query path goes through a dispatcher, like every other scenario.
+    let mut d = DispatcherBuilder::new().with(Sys2, "s", &[]).build();
+    d.setup(&mut w);
+    let update_ns = best_of(RUNS, || {
+        let (ns, _) = time_ns(|| {
+            for _ in 0..reps {
+                d.dispatch(&w);
+            }
+        });
+        ns / reps as f64
+    });
+    let mut ck = 0.0;
+    {
+        let pos = w.read_storage::<Pos>();
+        for p in (&pos).join() {
+            ck += p.0 as f64;
+        }
+    }
+    Report {
+        framework: "specs 0.20",
+        scenario: "fragmentation",
+        build_ns,
+        update_ns,
+        visited: FRAG_WORLD as f64,
+        checksum: ck,
+    }
+}

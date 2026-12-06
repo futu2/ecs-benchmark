@@ -57,4 +57,4 @@ main = do
   DW.runSystem (forM_ first (DW.deleteC @World @Velocity)) w
   printf "  structural %6.3f ns/entity/cycle  (hits=%d, checksum=%d)\n"
     (minimum ts :: Double) hits ck
-  putStrLn "  reference (RESULTS.md, specs 0.20): structural 3.98"
+  putStrLn "  reference (RESULTS.md, specs 0.20): structural 3.320"
