@@ -31,7 +31,8 @@
 module Main (main) where
 
 import Apecs
-import Control.Monad (forM_, replicateM)
+import Control.Monad (forM_, replicateM, when)
+import System.Environment (getArgs)
 import Data.Proxy (Proxy (..))
 import GHC.Clock (getMonotonicTimeNSec)
 import qualified Data.Vector.Generic as G
@@ -204,10 +205,13 @@ runOne _ n = do
 
 main :: IO ()
 main = do
+  as <- getArgs
+  -- Extra args select a subset of sizes; see the olmecs driver.
+  let want n = null as || show n `elem` as
   putStrLn "apecs 0.10.1 (UCache stores sized per entity count), position += velocity:"
   putStrLn ""
   printf "  %-10s %12s %10s\n" "entities" "ns/entity" "reps"
-  runOne (Proxy @World1K) 1000
-  runOne (Proxy @World10K) 10000
-  runOne (Proxy @World100K) 100000
-  runOne (Proxy @World1M) 1000000
+  when (want 1000) $ runOne (Proxy @World1K) 1000
+  when (want 10000) $ runOne (Proxy @World10K) 10000
+  when (want 100000) $ runOne (Proxy @World100K) 100000
+  when (want 1000000) $ runOne (Proxy @World1M) 1000000

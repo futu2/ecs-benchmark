@@ -506,10 +506,110 @@ function chartOverview(grid, W = 700, H = 380) {
   return svg(W, H2, b);
 }
 
+// ---------------------------------------------------------------- chart 5
+// Peak resident memory of the built world, log-log. A straight line with slope
+// 1 means a constant number of bytes per entity; a line that flattens at small
+// sizes is runtime overhead, not the world.
+
+function chartMemory(grid, W = 900, H = 540) {
+  requireRows("memory.svg", grid, COMPETITORS);
+  const sizes = [1000, 10000, 100000, 1000000, 4000000, 16000000, 32000000, 64000000];
+  const idx = sizes.map((n, i) => i).filter((i) => COMPETITORS.some((fw) => grid[fw] && grid[fw][sizes[i]]));
+  if (idx.length < 2) {
+    console.error("plot.js: memory.svg needs at least two sizes with data");
+    process.exit(1);
+  }
+  const m = { l: 66, r: 30, t: 96, b: 62 };
+  const pw = W - m.l - m.r;
+  const ph = H - m.t - m.b;
+  // MiB on y, entities on x, both log.
+  const xlo = Math.log10(sizes[idx[0]]), xhi = Math.log10(sizes[idx[idx.length - 1]]);
+  const allMb = [];
+  for (const fw of COMPETITORS) for (const n of sizes) if (grid[fw] && grid[fw][n]) allMb.push(grid[fw][n] / 1024);
+  const ylo = Math.floor(Math.log10(Math.min(...allMb))) - 0.2;
+  const yhi = Math.ceil(Math.log10(Math.max(...allMb))) + 0.2;
+  const fill = idx.map((_, k) => k);
+  const px = (i) => m.l + ((Math.log10(sizes[i]) - xlo) / (xhi - xlo)) * pw;
+  const py = (mb) => m.t + ph - ((Math.log10(clampLog(mb, Math.pow(10, ylo), Math.pow(10, yhi))) - ylo) / (yhi - ylo)) * ph;
+
+  let b = "";
+  b += text(20, 26, "Peak resident memory of the built world", { size: 15, weight: "600" });
+  b += text(20, 43, "MiB at the process peak (VmHWM) · log scales · one process per size", {
+    size: 11, fill: "#888",
+  });
+
+  for (const t of decadeTicks(Math.pow(10, ylo), Math.pow(10, yhi))) {
+    const y = py(t);
+    b += line(m.l, y, m.l + pw, y, "#efefef", 1);
+    b += text(m.l - 8, y + 4, f1(t) + " MiB", { size: 11, fill: "#777", anchor: "end" });
+  }
+  for (const i of idx) {
+    b += line(px(i), m.t, px(i), m.t + ph, "#f6f6f6", 1);
+    const lbl = ["1 K", "10 K", "100 K", "1 M", "4 M", "16 M", "32 M", "64 M"][i];
+    b += text(px(i), m.t + ph + 18, lbl, { size: 11, fill: "#666", anchor: "middle" });
+  }
+  b += text(m.l + pw / 2, H - 16, "entities in the world", { size: 11, fill: "#888", anchor: "middle" });
+
+  // A slope-1 guide: constant bytes per entity from the 1 M point onwards.
+  const guide = [1000000, 64000000].filter((n) => sizes.includes(n));
+  if (guide.length === 2) {
+    const ref = grid["hecs 0.11"] && grid["hecs 0.11"][1000000];
+    if (ref) {
+      const p1 = [px(sizes.indexOf(1000000)), py(ref / 1024)];
+      const p2 = [px(sizes.indexOf(64000000)), py((ref / 1024) * 64)];
+      b += polyline([p1, p2], "#bbb", 1.2, { dash: "4 4", opacity: 0.9 });
+      b += text(p2[0] + 6, p2[1] + 4, "slope 1: constant B/entity", { size: 9, fill: "#aaa", italic: true });
+    }
+  }
+
+  for (const fw of COMPETITORS) {
+    const pts = [];
+    for (const i of idx) {
+      const kb = grid[fw] && grid[fw][sizes[i]];
+      if (kb) pts.push([px(i), py(kb / 1024)]);
+    }
+    if (pts.length < 2) continue;
+    const isDyna = fw === "olmecs";
+    b += polyline(pts, COLOR[fw], isDyna ? 2.8 : 1.7, { opacity: isDyna ? 1 : 0.85 });
+    for (const p of pts) b += circle(p[0], p[1], isDyna ? 3.6 : 2.4, COLOR[fw]);
+  }
+
+  b += legend(
+    COMPETITORS.map((fw) => ({ label: SHORT[fw], color: COLOR[fw] })),
+    m.l, m.t - 34, { cols: 9, gapX: 92, gapY: 17, size: 11 }
+  );
+  b += text(m.l, m.t - 12,
+    "includes the language runtime: a managed runtime's floor is tens of MiB before any entity exists",
+    { size: 10, fill: "#999", italic: true });
+
+  return svg(W, H, b);
+}
+
 // ---------------------------------------------------------------- main
 
 // ---------------------------------------------------------------- chart 6
 // Parallel speedup over each framework's own serial pass, 8 workers.
+
+function loadMemory(file) {
+  const grid = {};
+  let rows = 0;
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    if (!line || line.startsWith("framework|")) continue;
+    rows++;
+    const [fw, sc, kb] = line.split("|");
+    const n = Number((sc || "").replace("scale-", ""));
+    if (!Number.isFinite(n) || n <= 0) continue;
+    // A row the harness could not measure is drawn as nothing, not as zero:
+    // a zero would read as "used no memory", which is the opposite of a crash.
+    if (!/^[0-9]+$/.test(kb || "")) continue;
+    (grid[fw] = grid[fw] || {})[n] = Number(kb);
+  }
+  if (!rows) {
+    console.error("plot.js: " + file + " has no data rows");
+    process.exit(1);
+  }
+  return grid;
+}
 
 function loadParallel(file) {
   const grid = {};
@@ -584,6 +684,7 @@ function chartParallel(grid, W = 760, H = 420) {
 
 function main() {
   const PARALLEL = path.join(ROOT, "results", "parallel.txt");
+  const MEMORY = path.join(ROOT, "results", "memory.txt");
   if (!fs.existsSync(TABLE)) {
     console.error(`missing ${TABLE} -- run scripts/run.sh first`);
     process.exit(1);
@@ -601,6 +702,9 @@ function main() {
 
     "overview.svg": chartOverview(grid),
   };
+  if (fs.existsSync(MEMORY)) {
+    charts["memory.svg"] = chartMemory(loadMemory(MEMORY));
+  }
   if (fs.existsSync(PARALLEL)) {
     charts["parallel.svg"] = chartParallel(loadParallel(PARALLEL));
   }

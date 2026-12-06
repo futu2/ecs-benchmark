@@ -90,27 +90,14 @@ APECS_BIN=hs/build-apecs
 CS_BIN=cs/FennecsBench/bin/Release/net10.0/ecs-benchmark-fennecs.dll
 CPP_BIN=cpp/EnttBench/build/entt-benchmark
 
-rust_frameworks="baseline hecs bevy shipyard specs legion flecs"
-cs_scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 three-components multi-query structural spawn bulk-spawn random-write fragmentation random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000"
-scenarios="sparse-1 sparse-10 sparse-50 sparse-90 sparse-100 shapes-f32x2 shapes-f32x4 shapes-f32x8 three-components multi-query structural spawn bulk-spawn random-write fragmentation random-access lifecycle many-archetypes scale-1000 scale-10000 scale-100000 scale-1000000 scale-4000000 scale-16000000 scale-32000000 scale-64000000"
+# Scenario names, scale sizes and framework labels live in one place so this
+# harness and run-memory.sh cannot disagree about them.
+. "$root/scripts/lib.sh"
 
 # Scenarios these sides legitimately do not measure. Filled with a cause rather
 # than left missing, so a parse failure is still a failure.
 apecs_na="structural bulk-spawn scale-4000000 scale-16000000 scale-32000000 scale-64000000"
 cs_na="scale-4000000 scale-16000000 scale-32000000 scale-64000000"
-
-label_for() {
-  case "$1" in
-    baseline) echo "rust baseline" ;;
-    hecs) echo "hecs 0.11" ;;
-    bevy) echo "bevy_ecs 0.20" ;;
-    shipyard) echo "shipyard 0.11" ;;
-    specs) echo "specs 0.20" ;;
-    legion) echo "legion 0.4" ;;
-    flecs) echo "flecs 0.1" ;;
-    *) echo "$1" ;;
-  esac
-}
 
 na_cause() {
   local label=$1 sc=$2

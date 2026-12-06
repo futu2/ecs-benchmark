@@ -13,6 +13,7 @@
 module Main (main) where
 
 import Control.Monad (replicateM)
+import System.Environment (getArgs)
 import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Generics (Generic)
 import Text.Printf (printf)
@@ -75,11 +76,17 @@ runOne n = do
 
 main :: IO ()
 main = do
+  as <- getArgs
+  -- Extra args select a subset of sizes, one process per size, so the memory
+  -- harness can attribute peak RSS to a single world. A bare run does the sweep.
+  let allSizes = [1000, 10_000, 100_000, 1_000_000, 4_000_000, 16_000_000, 32_000_000, 64_000_000]
+      sizes = case as of
+        [] -> allSizes
+        _ -> filter (\n -> show n `elem` as) allSizes
   putStrLn "olmecs game API, position += velocity, per-entity cost across sizes:"
   putStrLn ""
   printf "  %-10s %12s %10s\n" "entities" "ns/entity" "reps"
-  mapM_ runOne
-    [1000, 10_000, 100_000, 1_000_000, 4_000_000, 16_000_000, 32_000_000, 64_000_000]
+  mapM_ runOne sizes
   putStrLn ""
   putStrLn "  A rising line at the largest sizes means the working set has left"
   putStrLn "  the cache and the benchmark is measuring memory, not the engine."

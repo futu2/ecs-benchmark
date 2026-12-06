@@ -104,6 +104,37 @@ this path; the SIMD lanes live in `Olmecs.SimdLanes`, which is not re-exported
 and not benchmarked here. hecs stays slower than that model would predict at
 `f32x8` (1.240) because its query paths vectorise differently per width.
 
+## Memory: what the world costs
+
+![Peak resident memory of the built world](results/charts/memory.svg)
+
+Peak resident memory (`VmHWM`) of one process that builds the world and runs the
+sweep, measured from outside with GNU time, one process per size. It is the
+whole process, so it includes the language runtime — a managed runtime holds
+tens of MiB before an entity exists, which is why the small sizes are runtime
+and the large ones are the world.
+
+| framework | bytes per entity, at the largest size it reaches |
+|---|---|
+| bare Vec + rayon | 8.0 (64 M) |
+| specs 0.20 | 24.7 (16 M) |
+| hecs 0.11 | 28.2 (64 M) |
+| shipyard 0.11 | 45.2 (64 M) |
+| olmecs | 49.2 (64 M) |
+| EnTT 4.0 | 52.1 (64 M) |
+| legion 0.4 | 55.3 (64 M) |
+| apecs 0.10.1 | 57.4 (1 M) |
+| bevy_ecs 0.20 | 73.2 (64 M) |
+| fennecs 0.7.3 | 105.7 (1 M, of which ~47 MiB is the .NET runtime before any entity) |
+| flecs 0.1 | 212.4 (32 M; 64 M dies with SIGSEGV) |
+
+The time ordering does not carry over. olmecs is *flat* in time and *average* in
+space (49.2 B/entity, between hecs at 28.2 and bevy at 73.2): a sparse set pays
+one dense and one sparse index per component on top of the component data, which
+is what makes it size-independent to iterate and heavier than an archetype
+engine to hold. flecs is 2.9x bevy and 7.5x hecs per entity, and is the only
+column that cannot build 64 M at all.
+
 ## Parallel iteration
 
 ![Speedup of the same loop with 8 workers](results/charts/parallel.svg)
@@ -269,6 +300,7 @@ single `pos_vel` benchmark says hecs wins; adding `shapes-f32x8` and
 ./scripts/run.sh cs                   # fennecs only
 ./scripts/run.sh cpp                  # EnTT only
 ./scripts/run-parallel.sh             # parallel scaling, writes results/parallel.txt
+./scripts/run-memory.sh               # peak RSS per size, writes results/memory.txt
 node scripts/plot.js                  # redraw results/charts/*.svg
 
 CPU=6 RUNS=5 ./scripts/run.sh         # override core and repeats
@@ -276,6 +308,11 @@ ALLOW_PARTIAL=1 ./scripts/run.sh      # skip sides whose binary is not built
 RECORD_CHECKSUMS=1 ./scripts/run.sh   # re-record results/checksums.txt from a run
 ./scripts/record-checksums.sh         # record expectations from a finished table
 ```
+
+`run-memory.sh` is separate from the timing harness by design: its rows are a
+single run each and carry no checksum, so they live in `results/memory.txt`
+rather than as an unvalidated column inside the checksum-protected table. It
+merges per side, so measuring one side does not delete the others.
 
 A run replaces `results/table.txt` only after every expected row exists and
 every recorded checksum matches. Losing a binary, crashing one scenario, or

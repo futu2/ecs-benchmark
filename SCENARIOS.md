@@ -301,6 +301,37 @@ type-level constant (`n/a:config`), and `fennecs` stops at 1 M because its
 per-entity spawn path is ~1 µs, so 4 M is ~4 s and ~100 MB per build
 (`n/a:not-measured`). Neither is an API limitation.
 
+
+## Memory: measured from outside
+
+Peak resident memory is not in `table.txt`. Timing rows are best-of-N and are
+validated against `results/checksums.txt`; a memory figure is one run of the
+same process and has no checksum, so it lives in `results/memory.txt` under its
+own harness (`scripts/run-memory.sh`) instead of as an unvalidated column in
+the protected table.
+
+The measurement is external on purpose: `GNU time -f %M` reports the child's
+`VmHWM`, so no driver needs a code path that could forget to report it. One
+process per (framework, size), the same scale sweep, the same world, no CPU
+pinning (memory does not move with load).
+
+Two properties of the number have to be kept in mind:
+
+1. **It is the whole process, including the runtime.** A .NET or GHC floor of
+   tens of MiB exists before the first entity is created, so small sizes say
+   more about the runtime than about the engine. Compare bytes per entity only
+   where the world dominates, or subtract the 1 K floor.
+2. **A crash is a row, not a gap.** `specs` panics above 16 M and `flecs`
+   segfaults at 64 M; those rows carry `n/a:crash(rc=N)`, the same cause strings
+   the timing table uses. Exit 127 (missing interpreter) is a hard error, not a
+   crash: recording it as one is how the C# column once vanished.
+
+`ScaleBench` takes an optional size argument so one process builds one world.
+The harness verifies that the binary printed exactly one row for the size that
+was asked for — a binary built before that argument existed ignores it, re-runs
+the whole sweep, and makes every size report the same peak, which looks like a
+stable measurement and is not.
+
 ## What is deliberately *not* measured
 
 - **Multi-threading in the single-core table.** Every row of
