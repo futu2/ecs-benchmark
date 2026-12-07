@@ -50,6 +50,19 @@ build = do
     w
   pure w
 
+-- | The same world through the batch constructor: every component is inserted
+-- once for the whole batch. The input list is built here, like the other
+-- frameworks' batch drivers build their source values.
+buildBulk :: IO World
+buildBulk = do
+  w <- DW.newWorld @World (nEntity * 2) nEntity
+  _ <- DW.runSystem
+         (DW.spawnMany
+            [ (Position (fromIntegral i) 0, Velocity (1 + fromIntegral i) 0.5)
+            | i <- [0 .. nEntity - 1] ])
+         w
+  pure w
+
 main :: IO ()
 main = do
   w <- build
@@ -58,4 +71,9 @@ main = do
   let upd = minimum ts
   printf "  spawn %6.3f ns/entity  (hits=%d, build=%d, update=%.0f, checksum=%d)\n"
     (minimum ts / fromIntegral nEntity :: Double) nEntity (0 :: Int) upd ck
-  putStrLn "  bulk-spawn n/a (no batch spawn API above the per-entity constructor)"
+  wb <- buildBulk
+  ckb <- DW.runSystem (DW.cfold (\acc (Position x _) -> acc + realToFrac x) (0 :: Double)) wb
+  tsb <- replicateM nRuns (timeIt (buildBulk >> pure ()))
+  let updb = minimum tsb
+  printf "  bulk-spawn %6.3f ns/entity  (hits=%d, build=%d, update=%.0f, checksum=%.0f)\n"
+    (minimum tsb / fromIntegral nEntity :: Double) nEntity (0 :: Int) updb ckb

@@ -240,9 +240,10 @@ Cells that are `n/a` for API reasons:
 - `specs 0.20` can reserve a range of entity ids in bulk (`create_iter`), but
   components are still inserted one entity at a time. That is the per-entity
   path under another name, so it is not measured as a batch path.
-- `olmecs` and `apecs 0.10.1` have no batch spawn above the per-entity
-  constructor. olmecs' `newWorld capacity hint` pre-sizes the stores but still
-  requires one `spawn`/`insertC` per entity; apecs has only `newEntity_`.
+- `apecs 0.10.1` has no batch spawn above the per-entity constructor; it has
+  only `newEntity_`. olmecs used to be in this list; since 2026-12-07 it has
+  `spawnMany`, which allocates the ids and then inserts each component once with
+  the store's `insertMany`, so its row is a real batch path.
 - `flecs 0.1.5`'s Rust binding exposes no bulk create; the C API has
   `ecs_bulk_init`, but reaching it would measure a layer the binding does not
   offer.

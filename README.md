@@ -233,9 +233,9 @@ the 286 cells are absent, and each carries its cause in the checksum column
 - **`specs` on `bulk-spawn`** — it can reserve a range of entity ids in bulk
   (`create_iter`), but components are still inserted one entity at a time; that
   is the per-entity path under another name.
-- **`olmecs` and `apecs` on `bulk-spawn`** — no batch spawn above the per-entity
-  constructor. olmecs' `newWorld capacity hint` pre-sizes the stores but still
-  needs one `spawn`/`insertC` per entity.
+- **`apecs` on `bulk-spawn`** — no batch spawn above the per-entity constructor.
+  (olmecs gained `spawnMany` on 2026-12-07, so its row is now the store-level
+  batch path: one `insertMany` per component for the whole batch.)
 - **`flecs` on `bulk-spawn`** — the 0.1.5 Rust binding exposes no bulk create,
   although the C API has `ecs_bulk_init`.
 - **`flecs` on `many-archetypes`** — flecs 0.1.5 cannot describe a

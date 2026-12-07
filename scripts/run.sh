@@ -256,6 +256,7 @@ parse_hs() {
     /^  multi-query +[0-9.]+ ns\/visited/ { row($1, $2, val("build"), val("update"), val("checksum")); next }
     /^  structural +[0-9.]+ ns\/entity\/cycle/ { row($1, $2, val("build"), val("update"), val("checksum")); next }
     /^  spawn +[0-9.]+ ns\/entity/ { row("spawn", $2, val("build"), val("update"), val("checksum")); next }
+    /^  bulk-spawn +[0-9.]+ ns\/entity/ { row("bulk-spawn", $2, val("build"), val("update"), val("checksum")); next }
     /^  bulk-spawn n\/a/ { row("bulk-spawn", "n/a", "n/a", "n/a", "n/a:api"); next }
     /^  random-write +[0-9.]+ ns\/lookup/ { row("random-write", $2, val("build"), val("update"), val("checksum")); next }
     /^  fragmentation +[0-9.]+ ns\/entity/ { row("fragmentation", $2, val("build"), val("update"), val("checksum")); next }

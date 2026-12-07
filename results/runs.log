@@ -25,3 +25,4 @@
 2026-12-07T08:07:42+08:00 side=hs sides="hs" cpu=6 runs=5 rows=26 selection="TAGS='' ONLY=''" load0=0.39 load1=1.02 commit=e1af2c0 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404
 2026-12-07T08:11:16+08:00 side=hs sides="hs" cpu=6 runs=5 rows=26 selection="TAGS='' ONLY=''" load0=0.36 load1=0.79 commit=e1af2c0 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404
 2026-12-07T08:19:07+08:00 side=parallel cpu=0-7 runs=5 rows=3 load0=0.02 load1=0.02 commit=e1af2c0 olmecs=f787c6c rustc=1.95.0 ghc=9.14.1 note=olmecs-only-remeasure
+2026-12-07T10:41:24+08:00 side=hs sides="hs" cpu=6 runs=5 rows=2 selection="TAGS='' ONLY='spawn bulk-spawn'" load0=0.41 load1=0.41 commit=53e9ba6 olmecs=45dce84 rustc=1.95.0 ghc=9.14.1 gcc=16.2.0 dotnet=10.0.404

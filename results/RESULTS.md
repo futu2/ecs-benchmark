@@ -290,8 +290,14 @@ flatWriteIx :: MutableByteArray# RealWorld -> Int# -> Int# -> f p -> IO ()
 `structural`（19.201 → 19.965）、`random-write`（16.073 → 16.339）、
 `random-access`（10.600 → 10.718）、`lifecycle`（26.830 → 27.040）、`spawn`
 （58.193 → 59.133）是逐实体 IORef/分配路径，不走这些循环，变化在窗口噪声内。
+（§1 里 `spawn` 的 64.302 与 `bulk-spawn` 的 33.660 是稍后构建行的重采窗口，
+不是这次 A/B 的同一批测量。）
 **16 个迭代场景的几何平均从 2.155 降到 1.583**（hecs 1.579，差 0.3%），
 `spawn`/`bulk-spawn` 照旧不进几何平均。
+
+两条构建行（`spawn` / `bulk-spawn`）在同一天稍后一个窗口重采——`spawnMany` 是
+这一轮新增的批量构造，`bulk-spawn` 之前是 `n/a:api`。构建行不进入几何平均，
+但表里它们与 16 个迭代行来自不同窗口，读的时候不要混用绝对数。
 
 验证：`sparse`、`component`、`flat`、`group`、`world`、`archetype`、`simd`、
 `soa`、`simdarch`、`simdlanes`、`broadphase`、`reactive` 十二个测试套件全部通过；
@@ -341,7 +347,7 @@ archetype 布局让它比 16 字节的更快命中缓存行边界。这恰好说
 
 ### 0.5 四个缺口，两类性质
 
-表里 22 个 `n/a` 单元格全部带原因（`api` 11、`config` 4、`not-measured` 4、
+表里 21 个 `n/a` 单元格全部带原因（`api` 10、`config` 4、`not-measured` 4、
 `crash` 3；标签由 `scripts/run.sh` 写，格式见 §0.7）。其中四个落在本轮新增的
 32 M / 64 M 点上或库能力上：
 
@@ -405,7 +411,7 @@ apecs 0.10.1 是这批 Haskell ECS 里最成熟的对照。它的组件存储是
 **`spawn` / `bulk-spawn` 是构建场景。** 它们没有查询阶段，所以构建时间放在
 `update_ns` 列（与 `lifecycle` 相同），`ns/visited` 是每个实体的构建成本。两者
 **不进入** overview 的几何平均——把“造实体”和“跑查询”平均成一个数没有意义。
-`bulk-spawn` 只收真正的批量 API：hecs `spawn_batch`、bevy `spawn_batch`、
+`bulk-spawn` 只收真正的批量 API：olmecs `spawnMany`、hecs `spawn_batch`、bevy `spawn_batch`、
 shipyard `bulk_add_entity`、legion `extend`、EnTT `create(range)+insert`、
 fennecs `EntityTemplate.Spawn(n)`。specs 只能批量发实体号、组件仍逐实体插入，
 所以这一格是 `n/a:api`，不是换一个 workload。
@@ -428,10 +434,10 @@ id 不同，所以 checksum 不能跨侧比较；olmecs 与 apecs 彼此一致�
 
 **`n/a` 一律带原因，四类不能互换。** `n/a:api`（库表达不了这个场景）、
 `n/a:config`（本套件不跑这个配置）、`n/a:not-measured`（能跑但有意不跑）、
-`n/a:crash(rc=N)`（二进制非零退出，见 `results/errors.log`）。本表 22 个 `n/a`
-的分布是：`api` 11 个——rust baseline 的 `structural`/`spawn`/`bulk-spawn`、
-olmecs 的 `bulk-spawn`、specs 的 `bulk-spawn`/`random-write`/`random-access`、
-flecs 的 `bulk-spawn`/`many-archetypes`、apecs 的 `bulk-spawn`/`structural`；
+`n/a:crash(rc=N)`（二进制非零退出，见 `results/errors.log`）。本表 21 个 `n/a`
+的分布是：`api` 10 个——rust baseline 的 `structural`/`spawn`/`bulk-spawn`、
+specs 的 `bulk-spawn`/`random-write`/`random-access`、flecs 的
+`bulk-spawn`/`many-archetypes`、apecs 的 `bulk-spawn`/`structural`；
 `config` 4 个——apecs 的 4 M–64 M；`not-measured` 4 个——fennecs 的 4 M–64 M；
 `crash` 3 个——specs 的 32 M/64 M（rc=101）与 flecs 的 64 M（rc=139）。崩溃不再
 伪装成「库不支持」，这正是 `best_of` 把退出码写进尾行的原因。
@@ -484,7 +490,7 @@ build 489 856 / update 947 ns。时钟换成单调源之后，这两列不再受
 同一二进制换布局可达 2×）。**结论是可比性，不是速度**：旧驱动比其它列多一次
 API 调用、每次调用还多进一次 `System`，所以换成 A。旧表里的 54.808 在这台机器上
 复现不出来（A/B/C 都在 61–71），说明那行还叠了机器状态差异；整表同窗口重采后
-`spawn` 是 59.133（§1，2026-12-07 窗口），三种写法之间的差异仍落在噪声带内。
+`spawn` 是 64.302（§1，构建行重采窗口），三种写法之间的差异仍落在噪声带内。
 
 **顺带修掉的 harness 问题**（详见 `scripts/run.sh` 注释与 `SCENARIOS.md`）：
 
@@ -512,8 +518,8 @@ API 调用、每次调用还多进一次 `System`，所以换成 A。旧表里�
 | `three-components` | **0.163** | 0.780 | 0.602 | 1.392 | 2.318 | 0.813 | 1.397 | 11.311 | 7.959 | 2.494 | 3.073 |
 | `multi-query` | **0.155** | 0.612 | 0.512 | 1.116 | 1.158 | 0.986 | 0.218 | 2.553 | 6.014 | 1.490 | 1.507 |
 | `structural` | — | 19.965 | 49.362 | 102.604 | 33.635 | 156.770 | 200.210 | **3.769** | — | 913.992 | 15.266 |
-| `spawn` | — | 59.133 | 43.663 | 117.930 | 73.942 | 263.668 | 581.139 | 36.344 | **27.032** | 1698.193 | 31.443 |
-| `bulk-spawn` | — | — | 23.792 | 58.702 | **21.282** | 46.458 | — | — | — | 363.491 | 32.865 |
+| `spawn` | — | 64.302 | 43.663 | 117.930 | 73.942 | 263.668 | 581.139 | 36.344 | **27.032** | 1698.193 | 31.443 |
+| `bulk-spawn` | — | 33.660 | 23.792 | 58.702 | **21.282** | 46.458 | — | — | — | 363.491 | 32.865 |
 | `random-write` | **0.707** | 16.339 | 14.547 | 15.414 | 23.518 | 43.001 | 61.505 | — | 4.546 | 23.998 | 16.345 |
 | `fragmentation` | 0.919 | **0.517** | 1.057 | 1.443 | 1.148 | 0.879 | 2.767 | 4.437 | 6.039 | 2.696 | 1.569 |
 | `random-access` | **0.677** | 10.718 | 14.142 | 11.492 | 38.562 | 16.236 | 62.162 | — | 1.792 | 23.181 | 6.040 |
@@ -545,12 +551,15 @@ API 调用、每次调用还多进一次 `System`，所以换成 A。旧表里�
 - **`structural` 是 ECS 列第 3**（19.965；specs 3.769、EnTT 15.266 更快；
   shipyard 33.635、hecs 49.362、bevy 102.604、legion 156.770、flecs 200.210、
   fennecs 913.992 更慢）。这条只做 add/remove，不含 spawn/despawn。
-- **`spawn` / `bulk-spawn` 是构建轴**：apecs 27.032 最快，EnTT 31.443、specs
-  36.344、hecs 43.663、olmecs 59.133、shipyard 73.942、bevy 117.930、legion
-  263.668、flecs 581.139、fennecs 1698.193。批量路径的收益按框架差别很大：
-  hecs 43.7→23.8（1.8x）、bevy 117.9→58.7（2.0x）、shipyard 73.9→21.3（3.5x）、
-  legion 263.7→46.5（5.7x）、fennecs 1698.2→363.5（4.7x）。**EnTT 31.4→32.9
-  没有收益**：它的 `create(range)` 只批量发号，`insert` 仍逐实体写组件。
+- **`spawn` / `bulk-spawn` 是构建轴**：apecs 27.032 最快，EnTT 31.443、olmecs
+  `bulk-spawn` 33.660、specs 36.344、hecs 43.663、olmecs `spawn` 64.302（2026-12-07
+  的构建窗口，见下）、shipyard 73.942、bevy 117.930、legion 263.668、flecs
+  581.139、fennecs 1698.193。批量路径的收益按框架差别很大：olmecs 64.3→33.7（1.9x，
+  新增）、hecs 43.7→23.8（1.8x）、bevy 117.9→58.7（2.0x）、shipyard
+  73.9→21.3（3.5x）、legion 263.7→46.5（5.7x）、fennecs 1698.2→363.5（4.7x）。
+  **EnTT 31.4→32.9 没有收益**：它的 `create(range)` 只批量发号，`insert` 仍逐实体
+  写组件。两条构建行不进入几何平均；它们的窗口与 16 个迭代行不同（见 §0.2f 的
+  窗口说明），不要和迭代行混读。
 - **`random-write` 与 `random-access` 的排序不同**：apecs 4.546 第一（UCache 的
   tag+数组写），hecs 14.547、bevy 15.414、olmecs 16.339、EnTT 16.345 几乎并列，
   shipyard 23.518、fennecs 23.998、legion 43.001、flecs 61.505。同框架读写差
@@ -598,8 +607,8 @@ facts. Update rows are directly comparable.
 | `three-components` | 2.494 | **0.602** | 0.780 |
 | `multi-query` | 1.490 | **0.512** | 0.612 |
 | `structural` | 913.992 | 49.362 | **19.965** |
-| `spawn` | 1698.193 | **43.663** | 59.133 |
-| `bulk-spawn` | 363.491 | **23.792** | — |
+| `spawn` | 1698.193 | **43.663** | 64.302 |
+| `bulk-spawn` | 363.491 | **23.792** | 33.660 |
 | `random-write` | 23.998 | **14.547** | 16.339 |
 | `fragmentation` | 2.696 | 1.057 | **0.517** |
 | `random-access` | 23.181 | 14.142 | **10.718** |
@@ -639,8 +648,8 @@ structural paths, a slower default two-component `view`.
 | `three-components` | 3.073 | **0.602** | 0.780 |
 | `multi-query` | 1.507 | **0.512** | 0.612 |
 | `structural` | 15.266 | 49.362 | 19.965 |
-| `spawn` | **31.443** | 43.663 | 59.133 |
-| `bulk-spawn` | 32.865 | **23.792** | — |
+| `spawn` | **31.443** | 43.663 | 64.302 |
+| `bulk-spawn` | 32.865 | **23.792** | 33.660 |
 | `random-write` | 16.345 | 14.547 | 16.339 |
 | `fragmentation` | 1.569 | 1.057 | **0.517** |
 | `random-access` | **6.040** | 14.142 | 10.718 |
@@ -796,8 +805,8 @@ olmecs 这条曲线没有这个台阶，因为它在每个实体上先付了 ~1.
 | `three-components` | hecs 0.602 | specs 11.311；olmecs 0.780 第二 |
 | `multi-query` | flecs 0.218 | specs 2.553；olmecs 0.612 |
 | `structural` | **specs 3.769** | fennecs 913.992；flecs 200.210；olmecs 19.965 第三 |
-| `spawn` | **apecs 27.032** | fennecs 1698.193；flecs 581.139；olmecs 59.133 |
-| `bulk-spawn` | **shipyard 21.282** | fennecs 363.491；bevy 58.702；hecs 23.792 第二 |
+| `spawn` | **apecs 27.032** | fennecs 1698.193；flecs 581.139；olmecs 64.302 |
+| `bulk-spawn` | **shipyard 21.282** | fennecs 363.491；bevy 58.702；hecs 23.792 第二，olmecs 33.660 第四 |
 | `random-write` | **apecs 4.546** | flecs 61.505；legion 43.001；olmecs 16.339 |
 | `fragmentation` | **olmecs 0.517** | apecs 6.039；specs 4.437；legion 0.879 第二 |
 | `random-access` | **apecs 1.792** | flecs 62.162、shipyard 38.562；EnTT 6.040 第二，olmecs 10.718 |
@@ -892,9 +901,9 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
 - **查询建立成本很小**：`sparse-*` 摆幅 1.21x，对照 flecs 34x、specs 28x。
 - **规模曲线几乎完全平坦**（1 K–64 M 漂移 1.22x），高度 0.654–0.797 ns/entity，
   名次 3–5；32 M/64 M 与 hecs 同档（0.780/0.797 对 0.783/0.795）。
-- **`spawn` / `bulk-spawn` 是构建轴**：olmecs 59.133 / `n/a`；apecs 27.032 第一，
-  批量收益 hecs 1.8x、bevy 2.0x、shipyard 3.5x、legion 5.7x、fennecs 4.7x。
-  olmecs 没有批量 API，所以这一轴的上限是 59.1。
+- **`spawn` / `bulk-spawn` 是构建轴**：olmecs `spawn` 64.302 / `bulk-spawn` 33.660；
+  apecs 27.032 第一，批量收益 olmecs 1.9x、hecs 1.8x、bevy 2.0x、shipyard 3.5x、
+  legion 5.7x、fennecs 4.7x。两条构建行不进入几何平均。
 - **flecs 的固定成本/命中成本权衡**：`sparse-1` 8.471 → `sparse-100` 0.252
   （34x），建世界 581.139 是 hecs（43.663）的 13 倍；但 `lifecycle` 635.010 是末位。
 - **4 M 台阶属于 baseline/hecs，不属于 olmecs**：baseline 1.33x 后 2.17/1.14/1.04，
@@ -923,9 +932,10 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
    `many-archetypes`（0.453）的 1.14 倍：多出来的不是 archetype 数（稀疏集不随
    它变），而是 9 个组件 store 的缓存足迹。prepared query 对象能再压，但需要
    新 API。
-4. **`spawn` 59.133、`bulk-spawn` n/a**：标准 API 没有批量构造，逐实体
-   `spawn` + 每个组件一次 `insertC` 就是上限。apecs 的 27.032 说明纯函数式
-   构造可以更快；这是 API 取舍，不是测量问题。
+4. **`spawn` 64.302、`bulk-spawn` 33.660**：批量构造（`spawnMany`）现在有了，
+   1.9x 的批量收益来自每组件一次 `insertMany`（store 数组只取一次），而不是
+   逐实体 `insertC`。apecs 的 27.032 说明纯函数式构造还能更快；这是 API 取舍，
+   不是测量问题。
 5. **查 `flecs` 的 64 M 段错误**（64 M 即 SIGSEGV、退出码 139，32 M 正常）；它与
    `specs` 的 hibitset 2^24 上限（panic、退出码 101）都应写进 README/SCENARIOS.md。
 6. **`shapes-f64x2` 与 `dense`** 在 SCENARIOS.md 里定义了但没实现。

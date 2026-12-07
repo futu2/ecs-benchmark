@@ -169,6 +169,7 @@ legion 0.4|sparse-90|10000.0
 legion 0.4|spawn|10000.0
 legion 0.4|structural|1000.0
 legion 0.4|three-components|10002000.0
+olmecs|bulk-spawn|49995000
 olmecs|fragmentation|5000
 olmecs|lifecycle|9500
 olmecs|many-archetypes|8000.0

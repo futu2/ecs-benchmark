@@ -192,8 +192,8 @@ olmecs|shapes-f32x8|752195|2593|2.593|16001000
 olmecs|three-components|635933|780|0.780|1000
 olmecs|multi-query|1305370|24465|0.612|120000
 olmecs|structural|738990|19965|19.965|1000
-olmecs|spawn|0|591328|59.133|10000
-olmecs|bulk-spawn|n/a|n/a|n/a|n/a:api
+olmecs|spawn|0|643015|64.302|10000
+olmecs|bulk-spawn|0|336600|33.660|49995000
 olmecs|random-write|2942544|1633918|16.339|4723583
 olmecs|fragmentation|957748|2586|0.517|5000
 olmecs|many-archetypes|713141|3621|0.453|8000.0
