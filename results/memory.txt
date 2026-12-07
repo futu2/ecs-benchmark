@@ -1,81 +1,81 @@
 framework|scenario|max_rss_kb
-EnTT 4.0|scale-1000|4612
-EnTT 4.0|scale-10000|4704
+EnTT 4.0|scale-1000|4880
+EnTT 4.0|scale-10000|4988
 EnTT 4.0|scale-100000|9352
-EnTT 4.0|scale-1000000|54996
-EnTT 4.0|scale-16000000|817452
-EnTT 4.0|scale-32000000|1630812
-EnTT 4.0|scale-4000000|207380
-EnTT 4.0|scale-64000000|3257180
-apecs 0.10.1|scale-1000|11000
-apecs 0.10.1|scale-10000|12392
-apecs 0.10.1|scale-100000|22780
-apecs 0.10.1|scale-1000000|56260
-bevy_ecs 0.20|scale-1000|3184
+EnTT 4.0|scale-1000000|55124
+EnTT 4.0|scale-16000000|817352
+EnTT 4.0|scale-32000000|1630884
+EnTT 4.0|scale-4000000|207504
+EnTT 4.0|scale-64000000|3257296
+apecs 0.10.1|scale-1000|11224
+apecs 0.10.1|scale-10000|12612
+apecs 0.10.1|scale-100000|23072
+apecs 0.10.1|scale-1000000|56096
+bevy_ecs 0.20|scale-1000|3312
 bevy_ecs 0.20|scale-10000|4080
-bevy_ecs 0.20|scale-100000|11040
-bevy_ecs 0.20|scale-1000000|74584
-bevy_ecs 0.20|scale-16000000|1146312
-bevy_ecs 0.20|scale-32000000|2289608
-bevy_ecs 0.20|scale-4000000|289012
+bevy_ecs 0.20|scale-100000|10988
+bevy_ecs 0.20|scale-1000000|74528
+bevy_ecs 0.20|scale-16000000|1146320
+bevy_ecs 0.20|scale-32000000|2289492
+bevy_ecs 0.20|scale-4000000|288916
 bevy_ecs 0.20|scale-64000000|4575948
-fennecs 0.7.3|scale-1000|47548
-fennecs 0.7.3|scale-10000|54868
-fennecs 0.7.3|scale-100000|61212
-fennecs 0.7.3|scale-1000000|103332
+fennecs 0.7.3|scale-1000|48012
+fennecs 0.7.3|scale-10000|55052
+fennecs 0.7.3|scale-100000|61452
+fennecs 0.7.3|scale-1000000|103692
 flecs 0.1|scale-1000|12016
-flecs 0.1|scale-10000|15652
-flecs 0.1|scale-100000|37740
-flecs 0.1|scale-1000000|220196
-flecs 0.1|scale-16000000|3326744
-flecs 0.1|scale-32000000|6638704
-flecs 0.1|scale-4000000|842160
+flecs 0.1|scale-10000|15728
+flecs 0.1|scale-100000|37744
+flecs 0.1|scale-1000000|220272
+flecs 0.1|scale-16000000|3326832
+flecs 0.1|scale-32000000|6638832
+flecs 0.1|scale-4000000|842096
 flecs 0.1|scale-64000000|n/a:crash(rc=139)
-hecs 0.11|scale-1000|3084
-hecs 0.11|scale-10000|3288
-hecs 0.11|scale-100000|6184
-hecs 0.11|scale-1000000|33824
-hecs 0.11|scale-16000000|465112
-hecs 0.11|scale-32000000|883984
-hecs 0.11|scale-4000000|126508
-hecs 0.11|scale-64000000|1765092
-legion 0.4|scale-1000|3248
-legion 0.4|scale-10000|3696
-legion 0.4|scale-100000|8260
-legion 0.4|scale-1000000|56824
-legion 0.4|scale-16000000|865844
-legion 0.4|scale-32000000|1728912
-legion 0.4|scale-4000000|218604
-legion 0.4|scale-64000000|3454696
-olmecs|scale-1000|5828
-olmecs|scale-10000|6460
-olmecs|scale-100000|14776
-olmecs|scale-1000000|57600
-olmecs|scale-16000000|775480
-olmecs|scale-32000000|1540904
-olmecs|scale-4000000|201152
-olmecs|scale-64000000|3072276
-rust baseline|scale-1000|2992
-rust baseline|scale-10000|3100
-rust baseline|scale-100000|3556
-rust baseline|scale-1000000|10656
-rust baseline|scale-16000000|127540
-rust baseline|scale-32000000|252652
-rust baseline|scale-4000000|34020
-rust baseline|scale-64000000|502784
-shipyard 0.11|scale-1000|3172
-shipyard 0.11|scale-10000|3552
-shipyard 0.11|scale-100000|7472
-shipyard 0.11|scale-1000000|47152
-shipyard 0.11|scale-16000000|708144
-shipyard 0.11|scale-32000000|1413104
-shipyard 0.11|scale-4000000|179376
-shipyard 0.11|scale-64000000|2823280
-specs 0.20|scale-1000|3552
-specs 0.20|scale-10000|3808
-specs 0.20|scale-100000|5744
-specs 0.20|scale-1000000|27528
-specs 0.20|scale-16000000|385444
+hecs 0.11|scale-1000|3192
+hecs 0.11|scale-10000|3440
+hecs 0.11|scale-100000|6324
+hecs 0.11|scale-1000000|33848
+hecs 0.11|scale-16000000|465280
+hecs 0.11|scale-32000000|884144
+hecs 0.11|scale-4000000|126648
+hecs 0.11|scale-64000000|1765116
+legion 0.4|scale-1000|3320
+legion 0.4|scale-10000|3832
+legion 0.4|scale-100000|8356
+legion 0.4|scale-1000000|56912
+legion 0.4|scale-16000000|865936
+legion 0.4|scale-32000000|1728908
+legion 0.4|scale-4000000|218692
+legion 0.4|scale-64000000|3454852
+olmecs|scale-1000|5968
+olmecs|scale-10000|6736
+olmecs|scale-100000|14792
+olmecs|scale-1000000|57732
+olmecs|scale-16000000|775556
+olmecs|scale-32000000|1541124
+olmecs|scale-4000000|201476
+olmecs|scale-64000000|3072384
+rust baseline|scale-1000|3056
+rust baseline|scale-10000|3056
+rust baseline|scale-100000|3520
+rust baseline|scale-1000000|10560
+rust baseline|scale-16000000|127680
+rust baseline|scale-32000000|252736
+rust baseline|scale-4000000|33984
+rust baseline|scale-64000000|502720
+shipyard 0.11|scale-1000|3184
+shipyard 0.11|scale-10000|3696
+shipyard 0.11|scale-100000|7408
+shipyard 0.11|scale-1000000|47088
+shipyard 0.11|scale-16000000|708080
+shipyard 0.11|scale-32000000|1413232
+shipyard 0.11|scale-4000000|179184
+shipyard 0.11|scale-64000000|2823408
+specs 0.20|scale-1000|3624
+specs 0.20|scale-10000|4072
+specs 0.20|scale-100000|5928
+specs 0.20|scale-1000000|27432
+specs 0.20|scale-16000000|385704
 specs 0.20|scale-32000000|n/a:crash(rc=101)
-specs 0.20|scale-4000000|99120
+specs 0.20|scale-4000000|99112
 specs 0.20|scale-64000000|n/a:crash(rc=101)

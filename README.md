@@ -12,10 +12,10 @@ generator with a table around it.
 
 ![Geometric mean across the 16 iteration scenarios](results/charts/overview.svg)
 
-> **Collected 2026-12-06, olmecs column refreshed 2026-12-07.** rustc 1.95.0,
+> **Collected 2026-12-07, all 11 columns in one window.** rustc 1.95.0,
 > GHC 9.14.1, GCC 16.2, .NET 10.0.404, pinned to core 6, best of 5 processes per
-> scenario; the 2026-12-06 window ran at load 0.02–1.64, the 2026-12-07 olmecs
-> re-run at 0.36–0.79. 286 rows.
+> scenario, load 0.13 → 1.07. 286 rows; the parallel and memory tables were
+> re-collected the same afternoon under their own protocols.
 > Every checksum is recorded in `results/checksums.txt` and `scripts/run.sh`
 > refuses to write a table whose checksums differ from them.
 > `results/RESULTS.md` §0.8 has the collection log.
@@ -27,12 +27,13 @@ per-entity construction with per-query iteration would be a different question.
 The shape is not "one library wins": **hecs wins the `shapes-*` rows**, apecs
 takes `random-access`, `random-write` and `spawn`, shipyard takes
 `many-archetypes` and `bulk-spawn`, flecs wins `sparse-50` through
-`sparse-100` (hecs takes the low hit rates), and specs takes `structural`.
-**olmecs takes `fragmentation` (0.517, against legion 0.879) and `lifecycle`
-(27.04, against legion 27.11 — a 0.3% margin that should not be read as a win).**
-Its geometric mean is 1.583 against hecs' 1.579, a 0.3% gap on the 16-scenario
-average; on the bulk rows alone it is **1.02–2.09x** behind hecs, down from the
-3–6x of the pre-optimisation version.
+`sparse-100` (hecs takes the low hit rates), specs takes `structural`, and
+**EnTT takes `lifecycle`**. **olmecs takes `fragmentation` (0.518, against
+legion 0.873)** and is second on `lifecycle` (26.95 against EnTT 25.83), on
+`shapes-f32x2`, `three-components` and `many-archetypes`. Its geometric mean
+is **1.593 against hecs' 1.571**, a 1.4% gap on the 16-scenario average; on the
+bulk rows alone it is **1.07–1.94x** behind hecs, down from the 3–6x of the
+pre-optimisation version.
 
 apecs is included as the other mature Haskell ECS. Its column is **tuned**, not
 raw: it uses apecs' own `UCache`/`SCache` stores, with the cache capacity sized
@@ -40,8 +41,8 @@ to each scenario's component count. The default `Map` column (125–455 ns) and
 the tuned cache column are different engines, so only the tuned one is kept —
 read `results/RESULTS.md` §0.6 before using those numbers.
 
-apecs now appears in all the charts: its tuned bulk rows are 6.0–9.5 ns, its
-`random-access` row is 1.792 and its `spawn` row is 27.0, so it no longer needs
+apecs now appears in all the charts: its tuned bulk rows are 6.7–9.3 ns, its
+`random-access` row is 1.767 and its `spawn` row is 26.1, so it no longer needs
 a separate axis.
 
 `fennecs 0.7.3` is the C# column, built with .NET SDK 10 from the flake. Its
@@ -55,13 +56,13 @@ those caveats next to the numbers instead of hiding them in a wide table.
 
 ![Per-entity cost vs entity count](results/charts/scale.svg)
 
-olmecs goes from 0.654 ns/entity at 1 K to 0.797 at 64 M — **1.22x over five
+olmecs goes from 0.631 ns/entity at 1 K to 0.764 at 64 M — **1.21x over five
 orders of magnitude**. That is the signature of a fixed per-entity instruction
 cost: typed component reads and writes dominate before memory latency does.
-At 32 M and 64 M it is level with hecs (0.780/0.797 against 0.783/0.795).
+At 64 M it is now faster than hecs (0.764 against 0.957).
 
-The **4 M step** in the chart is `baseline` (1.33x at 4 M, then 2.17x) and hecs
-(1.43x from 4 M to 16 M), not olmecs. 4 M entities × 2 lanes × 4 bytes is 32 MB,
+The **4 M step** in the chart is `baseline` (1.31x at 4 M, then 2.20x) and hecs
+(1.55x from 4 M to 16 M), not olmecs. 4 M entities × 2 lanes × 4 bytes is 32 MB,
 this machine's L3; past it the working set leaves cache. olmecs' line stays flat
 because it is already paying that cost at every size.
 
@@ -74,17 +75,17 @@ crossing the 1.0 line means that framework won that scenario.
 
 The interesting rows are the ones that disagree with each other:
 
-- **flecs** is 12.6 at `sparse-1` and 0.45 at `sparse-100` (relative to
-  olmecs) — 28x apart. It pays a large fixed query cost and is cheap per hit.
-- **shipyard** is half of olmecs at `many-archetypes` (0.226 vs 0.453) and
-  near the back at `random-access` (38.6, third-worst overall; only fennecs and
+- **flecs** is 11.2 at `sparse-1` and 0.41 at `sparse-100` (relative to
+  olmecs) — 27x apart. It pays a large fixed query cost and is cheap per hit.
+- **shipyard** is half of olmecs at `many-archetypes` (0.226 vs 0.448) and
+  near the back at `random-access` (38.5, third-worst overall; only fennecs and
   flecs are slower there).
-- **bevy** is just behind olmecs at `random-access` (11.5; EnTT's 6.0 is
-  second behind apecs) and is 1.14x *faster* at `shapes-f32x8` than at
+- **bevy** is level with olmecs at `random-access` (11.4 vs 10.6; EnTT's 5.8 is
+  second behind apecs) and is 1.16x *faster* at `shapes-f32x8` than at
   `shapes-f32x4` — a real layout effect, not noise.
-- **legion** is second on `fragmentation` (0.879; olmecs is 0.517) and
-  `lifecycle` (27.11, 0.3% behind olmecs), and fast at 64 M (0.666), but its
-  `shapes-f32x8` (2.141) is 1.73x slower than hecs.
+- **legion** is second on `fragmentation` (0.873; olmecs is 0.518), third on
+  `lifecycle` (27.03, just behind olmecs' 26.95), and fastest at 64 M (0.676 vs
+  olmecs 0.764), but its `shapes-f32x8` (2.144) is 1.73x slower than hecs.
 
 ## Query setup cost shows up at low hit rates
 
@@ -93,7 +94,7 @@ The interesting rows are the ones that disagree with each other:
 The same `pos+vel` query, varying only what fraction of entities carry `Vel`.
 A flat line means no per-query setup cost.
 
-olmecs moves 1.21x from 1% to 100%, which is close to the difference in work
+olmecs moves 1.25x from 1% to 100%, which is close to the difference in work
 itself. flecs moves **34x** and specs **28x**: at 1% hit rate, nearly all of
 their time is constructing the query, not iterating it.
 
@@ -102,7 +103,7 @@ their time is constructing the query, not iterating it.
 ![Component width](results/charts/shapes.svg)
 
 olmecs' core `cmap` is a scalar loop, so 8 → 16 → 32-byte components cost
-0.687 → 1.243 → 2.593 ns, roughly linear in field count. There is no `addps` in
+0.515 → 1.120 → 2.402 ns, roughly linear in field count (2.17x per doubling). There is no `addps` in
 this path; the SIMD lanes live in `Olmecs.SimdLanes`, which is not re-exported
 and not benchmarked here. hecs stays faster than that model would predict at
 `f32x8` (1.240) because its query paths are auto-vectorised. The 2026-12-07
@@ -128,9 +129,9 @@ and the large ones are the world.
 | olmecs | 49.2 (64 M) |
 | EnTT 4.0 | 52.1 (64 M) |
 | legion 0.4 | 55.3 (64 M) |
-| apecs 0.10.1 | 57.6 (1 M) |
+| apecs 0.10.1 | 57.4 (1 M) |
 | bevy_ecs 0.20 | 73.2 (64 M) |
-| fennecs 0.7.3 | 105.8 (1 M, of which ~47 MiB is the .NET runtime before any entity) |
+| fennecs 0.7.3 | 106.2 (1 M, of which ~47 MiB is the .NET runtime before any entity) |
 | flecs 0.1 | 212.4 (32 M; 64 M dies with SIGSEGV) |
 
 The time ordering does not carry over. olmecs is *flat* in time and *average* in
@@ -152,21 +153,18 @@ framework; absolute per-pass time is in `results/parallel.txt`.
 
 | framework | 100 K | 1 M | 4 M |
 |---|---|---|---|
-| olmecs `cmapPar` | 1.67 | 3.58 | 2.08 |
-| bevy_ecs `par_iter` | **3.78** | **8.79** | 1.90 |
-| shipyard `par_iter` | 1.57 | 2.81 | 1.27 |
-| specs `par_join` | 2.49 | 3.73 | **3.29** |
-| legion `par_for_each_mut` | 1.44 | 4.41 | 1.73 |
-| bare Vec + rayon | 0.43 | 1.64 | 1.50 |
+| olmecs `cmapPar` | 1.58 | 3.41 | 1.79 |
+| bevy_ecs `par_iter` | **3.58** | **8.45** | 1.90 |
+| shipyard `par_iter` | 1.54 | 2.71 | 1.32 |
+| specs `par_join` | 2.62 | 3.61 | **3.19** |
+| legion `par_for_each_mut` | 1.40 | 4.23 | 1.79 |
+| bare Vec + rayon | 0.43 | 1.63 | 1.15 |
 
-At 1 M entities bevy reaches 8.8x on 8 workers; at 4 M the frameworks fall to
-1.3–3.3x because 32 MB of component data leaves L3. **The ranking changes with
+At 1 M entities bevy reaches 8.5x on 8 workers; at 4 M the frameworks fall to
+1.2–3.2x because 32 MB of component data leaves L3. **The ranking changes with
 size**, which is why the axis is shown at three counts: specs leads at 4 M
-(3.3x) while olmecs and bevy fall to 2.1 and 1.9. olmecs' own serial pass got
-1.36x faster in the 2026-12-07 round while its parallel pass stayed put, so its
-speedup ratio (which is relative to its own serial pass) fell from 2.22/2.79 to
-1.67/2.08 at 100 K/4 M. That is a property of the ratio, not a parallel
-regression: absolute parallel times are unchanged to a few percent. The bare floor is *slower* than serial at 100 K
+(3.19x) while olmecs and bevy fall to 1.79 and 1.90. The whole table was
+re-collected on 2026-12-07, so the ratios are internally consistent. The bare floor is *slower* than serial at 100 K
 (0.43x): rayon's dispatch cost is real, and a floor already at L3 bandwidth has
 little left to gain.
 
