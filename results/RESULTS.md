@@ -1,9 +1,10 @@
 # Results
 
-2026-12-06。11 个实现（10 个框架 + 一个裸 `Vec` 基线），26 个场景（18 个基础
+2026-12-07。11 个实现（10 个框架 + 一个裸 `Vec` 基线），26 个场景（18 个基础
 场景 + 8 个规模点，不含并行），`results/table.txt` 共 **286 个数据行**（加表头
-287 行）。本轮采集窗口 load 0.02 → 1.64。并行是另一套协议与另一张表
-(`results/parallel.txt`，§9)，不计入这 286 行。
+287 行）。本轮 olmecs 列在一个独立窗口重采（load 0.36 → 0.79，见
+`results/runs.log`）；其余 10 列沿用 2026-12-06 的窗口，两边的口径与 checksum
+相同。并行是另一套协议与另一张表（`results/parallel.txt`，§9），不计入这 286 行。
 
 单位是 **ns / 每个实际被访问的实体**，越低越好。`update_ns` 是查询耗时，
 `build_ns` 是建世界耗时，分开报告——一个框架可以在一项上快、在另一项上慢。
@@ -12,6 +13,14 @@
 **工具链由 flake 固定：`nix develop` 提供 rustc 1.95.0
 （`oxalica/rust-overlay`）、GHC 9.14.1、.NET SDK 10.0.404 与 GCC 16.2 + EnTT 4.0。**
 工具链是硬约束，不是可以忽略的细节——见 §0.1。
+
+> **2026-12-07：索引穿过表示层，16 个迭代场景的几何平均 2.155 → 1.583。**
+> 这一轮只改 olmecs 内部：API、workload、实体数、查询与 checksum 都没变
+> （`run.sh` 逐行校验通过），12 个测试套件全过。改动是把 `Flat` 访问器从
+> 「接收字节偏移、每个字段再除 4」改成「同时携带 `(bytes/4, bytes)` 两个单位」，
+> 并把 `Store` 的热循环改成沿这两个单位走增量，使每次字段访问只剩一条带索引的
+> load/store。逐行数字与 A/B 见 §0.2f。**这是实现优化，不是口径变化**，与旧表
+> 可以直接比较。
 
 > **这一版换了 olmecs 的采集口径，而且是全线换。** 2026-12-04 起，olmecs 的
 > **所有**对比行（`sparse-*`、`shapes-*`、`random-access`、`lifecycle`、
@@ -139,7 +148,7 @@ float 泳道发 `addps`。后者快一个数量级，但普通用户拿不到—
 **结论必须重写**：olmecs 在这个口径下不再是 9/11 第一。11 个基础场景里当时只有
 `random-access` 仍是第一（10.68，bevy 11.07、hecs 16.24），其余都被 hecs / bevy /
 shipyard / legion 超过；2026-12-06 重采后 apecs 的调优 cache 连这一条也拿走了
-（1.792，olmecs 10.600 第三，见 §1）。这是标准 API 的真实成本，不是测量错误。
+（1.792，olmecs 10.718 第三，见 §1）。这是标准 API 的真实成本，不是测量错误。
 
 **这些数字随后又被 §0.2c 的内部优化降低了约 40%**；本节表里记的是口径刚改完时
 的值，最终值看 §1（2026-12-06 整表重采）。
@@ -226,6 +235,71 @@ dense 顺序只在 insert/delete 时变，固定步长的游戏里重复 join �
 `(live count, delete count)` 作为 key 后，insert 不再做任何记录，lifecycle 再降到
 **30.5**（33.0 → 30.5），join 保持 0.983 不变。
 
+### 0.2f 索引穿过表示层：每个字段一条带索引的 load（2026-12-07 第七次）
+
+§0.2c 把 `Flat` 访问器里的有符号除法换成了移位，join 从 2.6 降到 1.5
+ns/visited。但每个字段仍然要做一次 `(i * stride + fieldOff) >> 2`：访问器拿到的
+是一个字节偏移，再自己换算成 primop 要的单位。实测生成代码后这一点很刺眼——两
+组件、每组件两个 float 的 join，每个实体约 26 条指令，其中大半是地址算术，真正
+的内存操作只有 4 条 load 加 4 条 store；手写的四路展开只是把这段算术复制四份。
+
+GHC 的 native code generator 不做 strength reduction，也不把
+`(i * 8 + 4) >> 2` 化简成 `i * 2 + 1`。这一轮把「已经除过的那一份」直接传进表示
+层：
+
+```haskell
+flatReadIx  :: MutableByteArray# RealWorld -> Int# -> Int# -> IO (f p)
+--                                     bytes/4      bytes
+flatWriteIx :: MutableByteArray# RealWorld -> Int# -> Int# -> f p -> IO ()
+```
+
+- `Float` 叶子直接把 `bytes/4` 交给 `readFloatOffAddr#` / `writeFloatOffAddr#`；
+  `Int` / `Word` / `Double` / `Bool` 叶子用 `bytes >> 3`。后者每个字段付一条移位，
+  但纯 float 组件完全不碰这条路径。
+- product 实例把编译期常量的字段偏移同时加到两个单位上（`off/4` 在编译期折掉），
+  所以嵌套记录的正确性规则一个字没变。
+- `Store` 的 `mapInPlace`/`mapInPlaceRange`/`forEachJoin`/`joinAlignedRange`/
+  `foldComponents`/`forEach`/`mapInPlaceWithEntityRange` 改成携带两个增量计数器：
+  每行按 stride 递增，不再按行做乘法，也不再按字段做移位。
+- group 层的 prepared reader/writer 用 `readFlatDense`/`writeFlatDense`。那里每行
+  是一次纯函数调用，两个独立的乘法比「一个乘法 + 一条依赖它的移位」更快；这一
+  点也是实测的：换回单单位版本，`three-components` 从 0.780 回到 1.019，而
+  `structural` 不受影响。单实体路径（`getC`/`insertC`/`deleteC`）继续用
+  `readFlat`/`writeFlat` 的单单位形式，因为那里一次调用只算一次。
+
+下表「改前」是 2026-12-06 窗口的 olmecs 列（同机、同协议、`taskset -c 6`、
+`RUNS=5` 取最好）；「改后」是 2026-12-07 窗口（load 0.36 → 0.79）。逐实体 IORef
+路径另有同窗口 A/B（保存旧二进制、新旧交替跑），结论是差异在噪声内：
+
+| 行 | 改前 | 改后 | 倍数 |
+|---|---|---|---|
+| `sparse-1` | 1.083 | 0.672 | 1.61x |
+| `sparse-10` | 1.001 | 0.574 | 1.74x |
+| `sparse-50` | 0.972 | 0.558 | 1.74x |
+| `sparse-90` | 0.911 | 0.556 | 1.64x |
+| `sparse-100` | 0.911 | 0.555 | 1.64x |
+| `shapes-f32x2` | 0.903 | 0.687 | 1.31x |
+| `shapes-f32x4` | 1.724 | 1.243 | 1.39x |
+| `shapes-f32x8` | 3.315 | 2.593 | 1.28x |
+| `three-components` | 1.267 | 0.780 | 1.62x |
+| `multi-query` | 0.720 | 0.612 | 1.18x |
+| `fragmentation` | 0.970 | 0.517 | 1.88x |
+| `many-archetypes` | 0.618 | 0.453 | 1.36x |
+| `scale-1000…64M` | 0.985–1.067 | 0.654–0.797 | ~1.4x |
+
+`structural`（19.201 → 19.965）、`random-write`（16.073 → 16.339）、
+`random-access`（10.600 → 10.718）、`lifecycle`（26.830 → 27.040）、`spawn`
+（58.193 → 59.133）是逐实体 IORef/分配路径，不走这些循环，变化在窗口噪声内。
+**16 个迭代场景的几何平均从 2.155 降到 1.583**（hecs 1.579，差 0.3%），
+`spawn`/`bulk-spawn` 照旧不进几何平均。
+
+验证：`sparse`、`component`、`flat`、`group`、`world`、`archetype`、`simd`、
+`soa`、`simdarch`、`simdlanes`、`broadphase`、`reactive` 十二个测试套件全部通过；
+`flat` 的混合 `Float`/`Int`/`Bool` 往返测试正好覆盖两个单位的分支。
+
+**没有改的东西**：没有用 `-fllvm`，没有改测量协议，没有改 workload，也没有为某
+一个场景加专用 API。同一个循环在 `cmap` 里更快，对所有用户代码生效。
+
 ### 0.3 `shapes-f32x8` 有三列其实在跑 `f32x4`
 
 `bevy` / `shipyard` / `specs` 的 `run_shape` 只对 `"f32x2"` 单独处理，`_ =>` 分支
@@ -236,7 +310,7 @@ dense 顺序只在 insert/delete 时变，固定步长的游戏里重复 join �
 
 | | baseline | olmecs | hecs | bevy_ecs | shipyard | legion | flecs | specs |
 |---|---|---|---|---|---|---|---|---|
-| 比值 | 2.14 | 1.92 | 1.21 | **0.88** | 1.24 | 1.95 | 1.54 | 0.99 |
+| 比值 | 2.14 | 2.09 | 1.21 | **0.88** | 1.24 | 1.95 | 1.54 | 0.99 |
 
 bevy 的 0.88 是**多组重复测量均可复现**的真实现象，不是噪声：32 字节组件的
 archetype 布局让它比 16 字节的更快命中缓存行边界。这恰好说明这个场景值得测——
@@ -308,8 +382,8 @@ apecs 0.10.1 是这批 Haskell ECS 里最成熟的对照。它的组件存储是
 | `shapes-f32x8` | `SCache` | `vector` 没有八元组的 `U.Unbox`；改用手写 `Storable` 的扁平记录，可用 storable vector |
 
 结果：bulk 行从 125–455 ns 降到 **6.8–9.6 ns**，`random-access` 从 124.9 降到
-**1.792**（比 olmecs 的 10.600 快 5.9 倍），`random-write` 4.546（比 hecs 的
-14.547 快 3.2 倍），`lifecycle` 29.540（olmecs 26.830，仍更快）。它仍然是
+**1.792**（比 olmecs 的 10.718 快 6.0 倍），`random-write` 4.546（比 hecs 的
+14.547 快 3.2 倍），`lifecycle` 29.540（olmecs 27.040，仍更快）。它仍然是
 `sparse-*` / `shapes-*` 里最慢的之一（比 hecs 慢 8–15 倍），但已经不再是「比所有
 框架慢一个数量级」的那一列。
 
@@ -379,7 +453,7 @@ flecs 的 `bulk-spawn`/`many-archetypes`、apecs 的 `bulk-spawn`/`structural`�
 `utcTimeToPOSIXSeconds` 换成 `GHC.Clock.getMonotonicTimeNSec`（墙钟可被 NTP 步进
 污染，只有 Haskell 侧如此），并且每个计时行现在自带 `build=` 与 `update=`：构建
 一次世界、查询跑一遍的总纳秒数。旧表里这两列对 Haskell 是 **0**，与其它三列不可
-比；新表已经填上，例如 olmecs `scale-1000` build 66 880 / update 492 ns、
+比；新表已经填上，例如 olmecs `scale-1000` build 69 002 / update 327 ns、
 `scale-64000000` build 2 313 373 494 / update 34 141 879 ns，apecs `sparse-1`
 build 489 856 / update 947 ns。时钟换成单调源之后，这两列不再受墙钟步进影响，
 `update_ns` 低位的抖动也跟着消失，行与行之间可以直接比。`random-access` /
@@ -410,7 +484,7 @@ build 489 856 / update 947 ns。时钟换成单调源之后，这两列不再受
 同一二进制换布局可达 2×）。**结论是可比性，不是速度**：旧驱动比其它列多一次
 API 调用、每次调用还多进一次 `System`，所以换成 A。旧表里的 54.808 在这台机器上
 复现不出来（A/B/C 都在 61–71），说明那行还叠了机器状态差异；整表同窗口重采后
-`spawn` 是 58.193（§1），三种写法之间的差异仍落在噪声带内。
+`spawn` 是 59.133（§1，2026-12-07 窗口），三种写法之间的差异仍落在噪声带内。
 
 **顺带修掉的 harness 问题**（详见 `scripts/run.sh` 注释与 `SCENARIOS.md`）：
 
@@ -427,69 +501,72 @@ API 调用、每次调用还多进一次 `System`，所以换成 A。旧表里�
 
 | 场景 | baseline | **olmecs** | hecs | bevy_ecs | shipyard | legion | flecs | specs | apecs | fennecs | EnTT |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| `sparse-1` | **0.148** | 1.083 | 0.661 | 3.695 | 1.324 | 1.762 | 8.471 | 96.132 | 9.472 | 9.227 | 1.799 |
-| `sparse-10` | **0.129** | 1.001 | 0.477 | 1.320 | 1.070 | 0.589 | 1.006 | 12.466 | 7.249 | 2.364 | 1.787 |
-| `sparse-50` | **0.155** | 0.972 | 0.523 | 1.144 | 1.033 | 0.547 | 0.329 | 4.465 | 7.622 | 1.761 | 1.802 |
-| `sparse-90` | **0.155** | 0.911 | 0.526 | 1.106 | 1.041 | 0.534 | 0.262 | 3.541 | 7.694 | 1.692 | 1.799 |
-| `sparse-100` | **0.155** | 0.911 | 0.525 | 1.101 | 1.014 | 0.532 | 0.252 | 3.430 | 7.594 | 1.652 | 1.534 |
-| `shapes-f32x2` | 0.821 | 0.903 | **0.483** | 1.269 | 1.087 | 0.590 | 1.006 | 12.491 | 6.787 | 2.369 | 1.774 |
-| `shapes-f32x4` | 1.720 | 1.724 | **1.022** | 2.360 | 1.167 | 1.096 | 1.905 | 12.361 | 8.615 | 2.453 | 1.775 |
-| `shapes-f32x8` | 3.682 | 3.315 | **1.240** | 2.078 | 1.452 | 2.141 | 2.941 | 12.178 | 9.606 | 3.630 | 2.096 |
-| `three-components` | **0.163** | 1.267 | 0.602 | 1.392 | 2.318 | 0.813 | 1.397 | 11.311 | 7.959 | 2.494 | 3.073 |
-| `multi-query` | **0.155** | 0.720 | 0.512 | 1.116 | 1.158 | 0.986 | 0.218 | 2.553 | 6.014 | 1.490 | 1.507 |
-| `structural` | — | 19.201 | 49.362 | 102.604 | 33.635 | 156.770 | 200.210 | **3.769** | — | 913.992 | 15.266 |
-| `spawn` | — | 58.193 | 43.663 | 117.930 | 73.942 | 263.668 | 581.139 | 36.344 | **27.032** | 1698.193 | 31.443 |
+| `sparse-1` | **0.148** | 0.672 | 0.661 | 3.695 | 1.324 | 1.762 | 8.471 | 96.132 | 9.472 | 9.227 | 1.799 |
+| `sparse-10` | **0.129** | 0.574 | 0.477 | 1.320 | 1.070 | 0.589 | 1.006 | 12.466 | 7.249 | 2.364 | 1.787 |
+| `sparse-50` | **0.155** | 0.558 | 0.523 | 1.144 | 1.033 | 0.547 | 0.329 | 4.465 | 7.622 | 1.761 | 1.802 |
+| `sparse-90` | **0.155** | 0.556 | 0.526 | 1.106 | 1.041 | 0.534 | 0.262 | 3.541 | 7.694 | 1.692 | 1.799 |
+| `sparse-100` | **0.155** | 0.555 | 0.525 | 1.101 | 1.014 | 0.532 | 0.252 | 3.430 | 7.594 | 1.652 | 1.534 |
+| `shapes-f32x2` | 0.821 | 0.687 | **0.483** | 1.269 | 1.087 | 0.590 | 1.006 | 12.491 | 6.787 | 2.369 | 1.774 |
+| `shapes-f32x4` | 1.720 | 1.243 | **1.022** | 2.360 | 1.167 | 1.096 | 1.905 | 12.361 | 8.615 | 2.453 | 1.775 |
+| `shapes-f32x8` | 3.682 | 2.593 | **1.240** | 2.078 | 1.452 | 2.141 | 2.941 | 12.178 | 9.606 | 3.630 | 2.096 |
+| `three-components` | **0.163** | 0.780 | 0.602 | 1.392 | 2.318 | 0.813 | 1.397 | 11.311 | 7.959 | 2.494 | 3.073 |
+| `multi-query` | **0.155** | 0.612 | 0.512 | 1.116 | 1.158 | 0.986 | 0.218 | 2.553 | 6.014 | 1.490 | 1.507 |
+| `structural` | — | 19.965 | 49.362 | 102.604 | 33.635 | 156.770 | 200.210 | **3.769** | — | 913.992 | 15.266 |
+| `spawn` | — | 59.133 | 43.663 | 117.930 | 73.942 | 263.668 | 581.139 | 36.344 | **27.032** | 1698.193 | 31.443 |
 | `bulk-spawn` | — | — | 23.792 | 58.702 | **21.282** | 46.458 | — | — | — | 363.491 | 32.865 |
-| `random-write` | **0.707** | 16.073 | 14.547 | 15.414 | 23.518 | 43.001 | 61.505 | — | 4.546 | 23.998 | 16.345 |
-| `fragmentation` | 0.919 | 0.970 | 1.057 | 1.443 | 1.148 | **0.879** | 2.767 | 4.437 | 6.039 | 2.696 | 1.569 |
-| `random-access` | **0.677** | 10.600 | 14.142 | 11.492 | 38.562 | 16.236 | 62.162 | — | 1.792 | 23.181 | 6.040 |
-| `lifecycle` | **0.066** | 26.830 | 32.516 | 62.320 | 56.000 | 27.108 | 635.010 | 38.917 | 29.540 | 816.856 | 28.009 |
-| `many-archetypes` | 0.354 | 0.618 | 0.497 | 0.600 | **0.226** | 0.712 | — | 2.440 | 4.182 | 1.691 | 0.491 |
+| `random-write` | **0.707** | 16.339 | 14.547 | 15.414 | 23.518 | 43.001 | 61.505 | — | 4.546 | 23.998 | 16.345 |
+| `fragmentation` | 0.919 | **0.517** | 1.057 | 1.443 | 1.148 | 0.879 | 2.767 | 4.437 | 6.039 | 2.696 | 1.569 |
+| `random-access` | **0.677** | 10.718 | 14.142 | 11.492 | 38.562 | 16.236 | 62.162 | — | 1.792 | 23.181 | 6.040 |
+| `lifecycle` | **0.066** | 27.040 | 32.516 | 62.320 | 56.000 | 27.108 | 635.010 | 38.917 | 29.540 | 816.856 | 28.009 |
+| `many-archetypes` | 0.354 | 0.453 | 0.497 | 0.600 | **0.226** | 0.712 | — | 2.440 | 4.182 | 1.691 | 0.491 |
 
-**本轮的第一名是分散的**：apecs 拿走 `random-access`（1.792）、`random-write`
-（4.546）与 `spawn`（27.032），flecs 拿走 50% 以上的 `sparse-*`（0.252–0.329），
-hecs 拿走 `shapes-*` 第一与 `bulk-spawn` 第二，shipyard 拿走 `many-archetypes`
-（0.226）与 `bulk-spawn` 第一（21.282），legion 拿走 `fragmentation`（0.879），
-specs 拿走 `structural`（3.769），**olmecs 拿走 `lifecycle` 第一**（26.830，比
-legion 27.108 快 1.0%、比 EnTT 28.009 快 4.2%）。这是本轮重跑最直接的结论变化：
-`lifecycle` 从 olmecs 第三变成 olmecs 第一。
+**本轮的第一名仍然分散，但 olmecs 从 1 条第一变成 2 条。** apecs 拿走
+`random-access`（1.792）、`random-write`（4.546）与 `spawn`（27.032），flecs 拿走
+50% 以上的 `sparse-*`（0.252–0.329），hecs 拿走 `shapes-*`、`three-components` 与
+`bulk-spawn` 第二，shipyard 拿走 `many-archetypes`（0.226）与 `bulk-spawn` 第一
+（21.282），specs 拿走 `structural`（3.769），**olmecs 拿走 `fragmentation`
+（0.517，比 legion 0.879 快 1.7x）与 `lifecycle`（27.040，比 legion 27.108 快
+0.3%、比 EnTT 28.009 快 3.4%）**。几何平均：hecs 1.579、olmecs 1.583，差 0.3%。
 
-- **`sparse-*` 输给 hecs 与 flecs**（0.911–1.083 对 hecs 0.477–0.661、flecs
-  0.252–1.006）。flecs 从 50% 起反超，1% 时它自己的查询建立成本是 8.471。
-  olmecs 在这组是 0.91–1.08，仍比 hecs 慢 1.6–2.1 倍；内核层的 0.25–0.36 不是
-  用户 API 的数字。
-- **`shapes-*` 输给 hecs**（0.903/1.724/3.315 对 0.483/1.022/1.240），成本随
-  宽度近似线性上升——标量循环的签名。EnTT 的 `f32x8` 是 2.096，比 olmecs 快。
-- **`three-components` 在 ECS 列中第 3**（1.267；hecs 0.602、legion 0.813 更快，
-  bevy 1.392、flecs 1.397 更慢）。EnTT 3.073 在这条明显落后：它的 `view` 对
-  第二组件逐实体做 sparse-set 查找，两组件 join 越宽越吃亏（见 C++ 一节）。
-- **`multi-query` 在 ECS 列中第 3**（0.720；flecs 0.218、hecs 0.512）。四个查询
-  一帧时，olmecs 的每条查询成本反而接近单查询，因为每个 `cmap` 只做一次对齐
-  判定且判定有缓存。
-- **`structural` 在 ECS 列中第 3**（19.201；specs 3.769、EnTT 15.266 更快；
+- **`sparse-*` 现在只落后 hecs 1.02–1.20 倍**（0.555–0.672 对 0.477–0.661）。
+  flecs 从 50% 起反超（0.252–0.329），1% 时它自己的查询建立成本是 8.471。
+  这条从「慢 1.6–2.1 倍」变成「基本打平」，就是 §0.2f 的地址算术优化。
+- **`shapes-*` 仍输给 hecs**（0.687/1.243/2.593 对 0.483/1.022/1.240，1.3–2.1
+  倍）。hecs 的查询循环被 LLVM 自动向量化，而 olmecs 的核心 API 仍是逐字段标量
+  load/store；§0.2f 把地址算术压掉之后，剩下的差距就是 `addps` 本身。
+  `f32x8` 的 2.09 倍是本表最大的一处未消除差距。
+- **`three-components` 升到 ECS 列第 2**（0.780；只输给 hecs 0.602，快于
+  legion 0.813、bevy 1.392、flecs 1.397）。group 层的 prepared reader 改用双单位
+  访问器后，这条从 1.267 直接掉到 0.780；EnTT 3.073 仍然落后，因为它的 `view`
+  对第二组件逐实体做 sparse-set 查找。
+- **`multi-query` 保持 ECS 列第 3**（0.612；flecs 0.218、hecs 0.512）。四个查询
+  一帧时，olmecs 的每条查询成本接近单查询，因为每个 `cmap` 只做一次对齐判定且
+  判定有缓存。
+- **`structural` 是 ECS 列第 3**（19.965；specs 3.769、EnTT 15.266 更快；
   shipyard 33.635、hecs 49.362、bevy 102.604、legion 156.770、flecs 200.210、
   fennecs 913.992 更慢）。这条只做 add/remove，不含 spawn/despawn。
 - **`spawn` / `bulk-spawn` 是构建轴**：apecs 27.032 最快，EnTT 31.443、specs
-  36.344、hecs 43.663、olmecs 58.193、shipyard 73.942、bevy 117.930、legion
+  36.344、hecs 43.663、olmecs 59.133、shipyard 73.942、bevy 117.930、legion
   263.668、flecs 581.139、fennecs 1698.193。批量路径的收益按框架差别很大：
   hecs 43.7→23.8（1.8x）、bevy 117.9→58.7（2.0x）、shipyard 73.9→21.3（3.5x）、
   legion 263.7→46.5（5.7x）、fennecs 1698.2→363.5（4.7x）。**EnTT 31.4→32.9
   没有收益**：它的 `create(range)` 只批量发号，`insert` 仍逐实体写组件。
 - **`random-write` 与 `random-access` 的排序不同**：apecs 4.546 第一（UCache 的
-  tag+数组写），hecs 14.547、bevy 15.414、olmecs 16.073、EnTT 16.345 几乎并列，
+  tag+数组写），hecs 14.547、bevy 15.414、olmecs 16.339、EnTT 16.345 几乎并列，
   shipyard 23.518、fennecs 23.998、legion 43.001、flecs 61.505。同框架读写差
   不是常数：hecs 14.142→14.547，legion 16.236→43.001（2.6x，写要过 `entry`），
   shipyard 38.562→23.518（写反而更快）。这就是把这条单独测的理由。
-- **`fragmentation`**：legion 0.879、baseline 0.919、olmecs 0.970 都在 1 ns 以下，
-  hecs 1.057、shipyard 1.148；bevy 1.443、EnTT 1.569、fennecs 2.696、flecs
+- **`fragmentation` 现在是 olmecs 第一**（0.517）：legion 0.879、baseline 0.919、
+  hecs 1.057、shipyard 1.148、bevy 1.443、EnTT 1.569、fennecs 2.696、flecs
   2.767、specs 4.437、apecs 6.039。hecs 从 `many-archetypes` 的 0.497 涨到
-  1.057（2.1x），100 个小 archetype 的缓存与换表代价；olmecs 从 0.618 到 0.970
-  （1.6x），因为它的存储不随 archetype 数变化。
-- **`lifecycle`**：olmecs 26.830、legion 27.108、EnTT 28.009、apecs 29.540、
-  hecs 32.516；fennecs 816.856、flecs 635.010 被逐实体 spawn 拖垮。
-- **`many-archetypes`**：shipyard 0.226、EnTT 0.491、hecs 0.497、bevy 0.600、
-  olmecs 0.618。
-- **规模**：olmecs 0.985（1K）→1.067（64M），1.08x；hecs 0.516→0.795（1.54x）；
+  1.057（2.1x），100 个小 archetype 的缓存与换表代价；olmecs 从 0.453 到 0.517
+  （1.14x），因为它的存储不随 archetype 数变化。
+- **`lifecycle` 仍是 olmecs 第一**（27.040、legion 27.108、EnTT 28.009、
+  apecs 29.540、hecs 32.516；fennecs 816.856、flecs 635.010 被逐实体 spawn
+  拖垮）。与 legion 的 0.3% 差距不应读成「赢」。
+- **`many-archetypes` 升到第 2**（0.453；shipyard 0.226 第一，EnTT 0.491、
+  hecs 0.497、bevy 0.600 随后）。
+- **规模**：olmecs 0.654（1K）→0.797（64M），1.22x；hecs 0.516→0.795（1.54x）；
   EnTT 1.794→2.148（1.20x）；baseline 0.128→0.640（5.0x）。4M 台阶仍是
   baseline/hecs 的缓存边界，olmecs 的线最平。
 - **apecs 仍是调优后的 cache 存储**（§0.6）：bulk 行 6.8–9.6，`random-access`
@@ -510,25 +587,26 @@ facts. Update rows are directly comparable.
 
 | scenario | fennecs | hecs | olmecs |
 |---|---|---|---|
-| `sparse-1` | 9.227 | **0.661** | 1.083 |
-| `sparse-10` | 2.364 | **0.477** | 1.001 |
-| `sparse-50` | 1.761 | **0.523** | 0.972 |
-| `sparse-90` | 1.692 | **0.526** | 0.911 |
-| `sparse-100` | 1.652 | **0.525** | 0.911 |
-| `shapes-f32x2` | 2.369 | **0.483** | 0.903 |
-| `shapes-f32x4` | 2.453 | **1.022** | 1.724 |
-| `shapes-f32x8` | 3.630 | **1.240** | 3.315 |
-| `three-components` | 2.494 | **0.602** | 1.267 |
-| `multi-query` | 1.490 | **0.512** | 0.720 |
-| `structural` | 913.992 | 49.362 | **19.201** |
-| `spawn` | 1698.193 | **43.663** | 58.193 |
+| `sparse-1` | 9.227 | **0.661** | 0.672 |
+| `sparse-10` | 2.364 | **0.477** | 0.574 |
+| `sparse-50` | 1.761 | **0.523** | 0.558 |
+| `sparse-90` | 1.692 | **0.526** | 0.556 |
+| `sparse-100` | 1.652 | **0.525** | 0.555 |
+| `shapes-f32x2` | 2.369 | **0.483** | 0.687 |
+| `shapes-f32x4` | 2.453 | **1.022** | 1.243 |
+| `shapes-f32x8` | 3.630 | **1.240** | 2.593 |
+| `three-components` | 2.494 | **0.602** | 0.780 |
+| `multi-query` | 1.490 | **0.512** | 0.612 |
+| `structural` | 913.992 | 49.362 | **19.965** |
+| `spawn` | 1698.193 | **43.663** | 59.133 |
 | `bulk-spawn` | 363.491 | **23.792** | — |
-| `random-write` | 23.998 | **14.547** | 16.073 |
-| `fragmentation` | 2.696 | 1.057 | **0.970** |
-| `random-access` | 23.181 | 14.142 | **10.600** |
-| `lifecycle` | 816.856 | 32.516 | **26.830** |
-| `many-archetypes` | 1.691 | **0.497** | 0.618 |
-| `scale-1K … 1M` | 1.608–3.202 | 0.516–0.593 | 0.975–0.985 |
+| `random-write` | 23.998 | **14.547** | 16.339 |
+| `fragmentation` | 2.696 | 1.057 | **0.517** |
+| `random-access` | 23.181 | 14.142 | **10.718** |
+| `lifecycle` | 816.856 | 32.516 | **27.040** |
+| `many-archetypes` | 1.691 | **0.497** | 0.453 |
+| `scale-1K … 1M` | 1.608–3.202 | 0.516–0.593 | 0.649–0.654 |
+
 
 Why the `structural` and `lifecycle` rows are so far out: fennecs' per-entity
 `Spawn().Add(...)` / `Add` / `Remove` path costs about **1.7 µs per entity** in
@@ -550,25 +628,26 @@ structural paths, a slower default two-component `view`.
 
 | scenario | EnTT | hecs | olmecs |
 |---|---|---|---|
-| `sparse-1` | 1.799 | **0.661** | 1.083 |
-| `sparse-10` | 1.787 | **0.477** | 1.001 |
-| `sparse-50` | 1.802 | **0.523** | 0.972 |
-| `sparse-90` | 1.799 | **0.526** | 0.911 |
-| `sparse-100` | 1.534 | **0.525** | 0.911 |
-| `shapes-f32x2` | 1.774 | **0.483** | 0.903 |
-| `shapes-f32x4` | 1.775 | **1.022** | 1.724 |
-| `shapes-f32x8` | 2.096 | **1.240** | 3.315 |
-| `three-components` | 3.073 | **0.602** | 1.267 |
-| `multi-query` | 1.507 | **0.512** | 0.720 |
-| `structural` | 15.266 | 49.362 | 19.201 |
-| `spawn` | **31.443** | 43.663 | 58.193 |
+| `sparse-1` | 1.799 | **0.661** | 0.672 |
+| `sparse-10` | 1.787 | **0.477** | 0.574 |
+| `sparse-50` | 1.802 | **0.523** | 0.558 |
+| `sparse-90` | 1.799 | **0.526** | 0.556 |
+| `sparse-100` | 1.534 | **0.525** | 0.555 |
+| `shapes-f32x2` | 1.774 | **0.483** | 0.687 |
+| `shapes-f32x4` | 1.775 | **1.022** | 1.243 |
+| `shapes-f32x8` | 2.096 | **1.240** | 2.593 |
+| `three-components` | 3.073 | **0.602** | 0.780 |
+| `multi-query` | 1.507 | **0.512** | 0.612 |
+| `structural` | 15.266 | 49.362 | 19.965 |
+| `spawn` | **31.443** | 43.663 | 59.133 |
 | `bulk-spawn` | 32.865 | **23.792** | — |
-| `random-write` | 16.345 | 14.547 | 16.073 |
-| `fragmentation` | 1.569 | **1.057** | 0.970 |
-| `random-access` | **6.040** | 14.142 | 10.600 |
-| `lifecycle` | 28.009 | 32.516 | **26.830** |
-| `many-archetypes` | **0.491** | 0.497 | 0.618 |
-| `scale-1K … 64M` | 1.794–2.148 | 0.516–0.903 | 0.985–1.067 |
+| `random-write` | 16.345 | 14.547 | 16.339 |
+| `fragmentation` | 1.569 | 1.057 | **0.517** |
+| `random-access` | **6.040** | 14.142 | 10.718 |
+| `lifecycle` | 28.009 | 32.516 | **27.040** |
+| `many-archetypes` | 0.491 | 0.497 | 0.453 |
+| `scale-1K … 64M` | 1.794–2.148 | 0.516–0.903 | 0.654–0.797 |
+
 
 Why the two-component `view` trails hecs: EnTT's `view<A, B>` iterates one pool
 and performs a sparse-set lookup (`contains` + `get_as_tuple`) for the second
@@ -576,7 +655,7 @@ component on every entity, while hecs walks an archetype row with a precomputed
 offset. At `sparse-100` that is 1.534 against 0.525, 2.9x. On single-entity
 access the ordering inverts: `random-access` 6.040 (only apecs' tuned cache at
 1.792 is faster) and `lifecycle` 28.009 ahead of hecs' 32.516, though no longer
-first overall — olmecs 26.830 and legion 27.108 are quicker. EnTT's
+first overall — olmecs 27.040 and legion 27.108 are quicker. EnTT's
 `group<...>` can own both components and make the dense loop contiguous, but it
 changes storage ownership and is a different API; it is not measured here, and
 this column is the default `view` a user writes first.
@@ -601,7 +680,7 @@ allocation, but `insert` still writes components entity by entity.
 
 | | 1% | 10% | 50% | 90% | 100% | 摆幅 |
 |---|---|---|---|---|---|---|
-| **olmecs** | 1.083 | 1.001 | 0.972 | 0.911 | 0.911 | **1.19x** |
+| **olmecs** | 0.672 | 0.574 | 0.558 | 0.556 | 0.555 | **1.21x** |
 | apecs | 9.472 | 7.249 | 7.622 | 7.694 | 7.594 | **1.31x** |
 | hecs | 0.661 | 0.477 | 0.523 | 0.526 | 0.525 | 1.38x |
 | shipyard | 1.324 | 1.070 | 1.033 | 1.041 | 1.014 | 1.31x |
@@ -612,8 +691,10 @@ allocation, but `insert` still writes components entity by entity.
 | EnTT | 1.799 | 1.787 | 1.802 | 1.799 | 1.534 | 1.18x |
 | fennecs | 9.227 | 2.364 | 1.761 | 1.692 | 1.652 | 5.59x |
 
-olmecs 的 1.19x 摆幅同样说明它的每次查询固定开销很小——变慢不是因为
-查询建立，而是因为每访问一个实体要读写类型化组件（约 1.0 ns）。EnTT 也基本是平
+olmecs 的 1.21x 摆幅同样说明它的每次查询固定开销很小——变慢不是因为
+查询建立，而是因为每访问一个实体要读写类型化组件（约 0.6 ns）。1% 那一格
+（0.672）比 100% 的固定开销多出约 0.12 ns/visited，`sparse-1` 的 joins 只 visit
+100 行，每行一次 `cmap` 调用的 5 个 IORef 读被摊到 100 行上。EnTT 也基本是平
 （1.18x），因为它的 `view` 成本是每实体两次 sparse-set 查找，不是每次查询的
 建立成本。flecs / specs 1% 命中率的数字（8.5 / 96.1）几乎全是查询建立与调度器
 开销——34 倍 / 28 倍摆幅就是 archetype ECS 的签名；fennecs 的 5.6 倍介于两者之间。
@@ -622,49 +703,53 @@ olmecs 的 1.19x 摆幅同样说明它的每次查询固定开销很小——变
 
 | olmecs 游戏 API | 实测 | 相对 f32x2 | hecs | 相对 hecs |
 |---|---|---|---|---|
-| `f32x2` | 0.903 | 1.00x | 0.483 | 1.9x 慢 |
-| `f32x4` | 1.724 | 1.91x | 1.022 | 1.7x 慢 |
-| `f32x8` | 3.315 | 3.67x | 1.240 | 2.7x 慢 |
+| `f32x2` | 0.687 | 1.00x | 0.483 | 1.4x 慢 |
+| `f32x4` | 1.243 | 1.81x | 1.022 | 1.2x 慢 |
+| `f32x8` | 2.593 | 3.77x | 1.240 | 2.1x 慢 |
 
-字段数翻倍时成本约翻 2 倍，与「每个 float 一次读、一次写」的标量模型一致；
-这不是 SIMD 的宽度成本，因为标准 API 的 `cmap` 根本没有发 `addps`。旧表里
-0.127 / 0.249 / 0.686 是 `SimdLanes.joinSimdN` 的数字——引擎内核，不是游戏 API。
+字段数翻倍时成本约翻 1.8–2.1 倍，与「每个 float 一次读、一次写」的标量模型一致；
+这不是 SIMD 的宽度成本，因为标准 API 的 `cmap` 根本没有发 `addps`。§0.2f 把
+地址算术压掉之后，`f32x2` 与 hecs 的差距从 1.9 倍收到 1.4 倍，宽度的差距
+（hecs 的 LLVM 自动向量化）没有变。旧表里 0.127 / 0.249 / 0.686 是
+`SimdLanes.joinSimdN` 的数字——引擎内核，不是游戏 API。
 
 ---
 ## 2. 规模扩展：1 K → 64 M
 
 | 实体数 | baseline | **olmecs** | hecs | bevy_ecs | shipyard | legion | flecs | specs | apecs | fennecs | EnTT |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 000 | **0.128** | 0.985 | 0.516 | 1.030 | 1.044 | 0.462 | 1.887 | 21.648 | 12.598 | 3.202 | 1.794 |
-| 10 000 | **0.144** | 0.975 | 0.555 | 0.553 | 1.026 | 0.304 | 0.400 | 4.379 | 8.308 | 1.768 | 1.870 |
-| 100 000 | **0.183** | 0.977 | 0.593 | 0.506 | 1.031 | 0.303 | 0.259 | 2.598 | 8.408 | 1.621 | 1.903 |
-| 1 000 000 | **0.187** | 0.976 | 0.587 | 0.496 | 1.036 | 0.295 | 0.233 | 2.412 | 8.439 | 1.608 | 1.919 |
-| 4 000 000 | **0.249** | 1.019 | 0.631 | 0.571 | 1.351 | 0.380 | 0.315 | 2.400 | — | — | 2.131 |
-| 16 000 000 | **0.542** | 1.063 | 0.903 | 0.800 | 1.642 | 0.623 | 0.672 | 2.407 | — | — | 2.219 |
-| 32 000 000 | **0.618** | 1.066 | 0.783 | 0.828 | 1.518 | 0.652 | 0.717 | — | — | — | 2.254 |
-| 64 000 000 | **0.640** | 1.067 | 0.795 | 0.849 | 1.572 | 0.666 | — | — | — | — | 2.148 |
+| 1 000 | **0.128** | 0.654 | 0.516 | 1.030 | 1.044 | 0.462 | 1.887 | 21.648 | 12.598 | 3.202 | 1.794 |
+| 10 000 | **0.144** | 0.633 | 0.555 | 0.553 | 1.026 | 0.304 | 0.400 | 4.379 | 8.308 | 1.768 | 1.870 |
+| 100 000 | **0.183** | 0.653 | 0.593 | 0.506 | 1.031 | 0.303 | 0.259 | 2.598 | 8.408 | 1.621 | 1.903 |
+| 1 000 000 | **0.187** | 0.649 | 0.587 | 0.496 | 1.036 | 0.295 | 0.233 | 2.412 | 8.439 | 1.608 | 1.919 |
+| 4 000 000 | **0.249** | 0.682 | 0.631 | 0.571 | 1.351 | 0.380 | 0.315 | 2.400 | — | — | 2.131 |
+| 16 000 000 | **0.542** | 0.742 | 0.903 | 0.800 | 1.642 | 0.623 | 0.672 | 2.407 | — | — | 2.219 |
+| 32 000 000 | **0.618** | 0.780 | 0.783 | 0.828 | 1.518 | 0.652 | 0.717 | — | — | — | 2.254 |
+| 64 000 000 | **0.640** | 0.797 | 0.795 | 0.849 | 1.572 | 0.666 | — | — | — | — | 2.148 |
 
-**olmecs 名次（只算 ECS 框架）：1 K 第 3、10 K–32 M 第 5、64 M 第 4。**
-0.975–1.067 ns/entity（1.09x），比 hecs（0.516–0.903）慢 1.2–1.9 倍；到 64 M 只剩
-1.34 倍。legion 在 1 K、10 K 与 16 M 以上第一（0.304–0.666），flecs 在 100 K–4 M
-最快（0.233–0.315）。
+**olmecs 名次（只算 ECS 框架）：1 K 第 3、10 K 第 4、100 K–1 M 第 5、
+4 M/16 M 第 4、32 M/64 M 第 3。** 0.654–0.797 ns/entity（1.22x），比 hecs
+（0.516–0.903）慢 1.0–1.27 倍；到 64 M 是 0.797 对 0.795，基本打平。legion 在
+1 K、10 K、16 M 以上第一（0.304–0.666），flecs 在 100 K–4 M 最快（0.233–0.315），
+hecs 在 32 M/64 M 与 olmecs 并列前二。
 
 apecs 在这一节只走到 1 M（§0.6）：12.60 → 8.44 ns/entity，1 K 那点偏高，10 K 之后
 才是平的（每段 1.00–1.01x）。这是 cache 的正常形状：容量按实体数取，每次读写是
 tag 检查加数组索引。4 M 以上是 `n/a:config`，原因是容量写在类型里、4 M+ 的 cache
 分配超出本套件愿意付出的内存，不是没测。
 
-曲线几乎完全平坦：1 K → 64 M 只漂移 **1.08x**，而 hecs 漂移 1.54x、baseline 5.0x。
-原因是它每个实体固定花 ~1.0 ns 在类型化组件读写上，工作集离开缓存后内存延迟被
+曲线几乎完全平坦：1 K → 64 M 只漂移 **1.22x**，而 hecs 漂移 1.54x、baseline 5.0x。
+原因是它每个实体固定花 ~0.65 ns 在类型化组件读写上，工作集离开缓存后内存延迟被
 计算掩盖。**平坦不等于快**：它只是说明 per-entity 成本不随工作集变化，并没有让
-olmecs 在 16 M 以上更接近 baseline（hecs 仍更近）。
+olmecs 更接近 baseline；不过这一轮把绝对高度降下来之后，它在 32 M/64 M 已经和
+hecs 同档（0.780/0.797 对 0.783/0.795）。
 
 ### 各段增速
 
 | impl | 1K→10K | 10K→100K | 100K→1M | 1M→4M | 4M→16M | 16M→32M | 32M→64M |
 |---|---|---|---|---|---|---|---|
 | baseline | 1.13x | 1.27x | 1.02x | 1.33x | 2.17x | 1.14x | 1.04x |
-| olmecs | 0.99x | 1.00x | 1.00x | 1.04x | 1.04x | 1.00x | 1.00x |
+| olmecs | 0.97x | 1.03x | 0.99x | 1.05x | 1.09x | 1.05x | 1.02x |
 | hecs | 1.08x | 1.07x | 0.99x | 1.07x | 1.43x | 0.87x | 1.01x |
 | bevy_ecs | 0.54x | 0.92x | 0.98x | 1.15x | 1.40x | 1.03x | 1.03x |
 | shipyard | 0.98x | 1.01x | 1.00x | 1.30x | 1.22x | 0.92x | 1.04x |
@@ -703,34 +788,33 @@ olmecs 这条曲线没有这个台阶，因为它在每个实体上先付了 ~1.
 
 | 场景 | 谁好 | 谁差 |
 |---|---|---|
-| `sparse-1` | hecs 0.661 | specs 96.132（差 146 倍）；EnTT 1.799 |
-| `sparse-100` | flecs 0.252 | specs 3.430；olmecs 0.911 |
-| `shapes-f32x2` | hecs 0.483 | specs 12.491；olmecs 0.903 |
-| `shapes-f32x4` | hecs 1.022 | specs 12.361；olmecs 1.724 |
-| `shapes-f32x8` | hecs 1.240 | specs 12.178；olmecs 3.315 |
-| `three-components` | hecs 0.602 | specs 11.311；olmecs 1.267 |
-| `multi-query` | flecs 0.218 | specs 2.553；olmecs 0.720 |
-| `structural` | **specs 3.769** | fennecs 913.992；flecs 200.210；olmecs 19.201 第三 |
-| `spawn` | **apecs 27.032** | fennecs 1698.193；flecs 581.139；olmecs 58.193 |
+| `sparse-1` | hecs 0.661 / olmecs 0.672 第二 | specs 96.132（差 146 倍）；EnTT 1.799 |
+| `sparse-100` | flecs 0.252 | specs 3.430；olmecs 0.555 |
+| `shapes-f32x2` | hecs 0.483 | specs 12.491；olmecs 0.687 |
+| `shapes-f32x4` | hecs 1.022 | specs 12.361；olmecs 1.243 |
+| `shapes-f32x8` | hecs 1.240 | specs 12.178；olmecs 2.593 |
+| `three-components` | hecs 0.602 | specs 11.311；olmecs 0.780 第二 |
+| `multi-query` | flecs 0.218 | specs 2.553；olmecs 0.612 |
+| `structural` | **specs 3.769** | fennecs 913.992；flecs 200.210；olmecs 19.965 第三 |
+| `spawn` | **apecs 27.032** | fennecs 1698.193；flecs 581.139；olmecs 59.133 |
 | `bulk-spawn` | **shipyard 21.282** | fennecs 363.491；bevy 58.702；hecs 23.792 第二 |
-| `random-write` | **apecs 4.546** | flecs 61.505；legion 43.001；olmecs 16.073 |
-| `fragmentation` | **legion 0.879** | apecs 6.039；specs 4.437；olmecs 0.970 第三（框架第二） |
-| `random-access` | **apecs 1.792** | flecs 62.162、shipyard 38.562；EnTT 6.040 第二，olmecs 10.600 |
-| `lifecycle` | **olmecs 26.830** / legion 27.108 | flecs 635.010、fennecs 816.856；EnTT 28.009 第三 |
-| `many-archetypes` | shipyard 0.226 / EnTT 0.491 | specs 2.440；olmecs 0.618 |
+| `random-write` | **apecs 4.546** | flecs 61.505；legion 43.001；olmecs 16.339 |
+| `fragmentation` | **olmecs 0.517** | apecs 6.039；specs 4.437；legion 0.879 第二 |
+| `random-access` | **apecs 1.792** | flecs 62.162、shipyard 38.562；EnTT 6.040 第二，olmecs 10.718 |
+| `lifecycle` | **olmecs 27.040** / legion 27.108 | flecs 635.010、fennecs 816.856；EnTT 28.009 第三 |
+| `many-archetypes` | shipyard 0.226 / **olmecs 0.453** 第二 | specs 2.440；EnTT 0.491 第三 |
 
-- **olmecs 在本窗口的第一只剩 `lifecycle`**（26.830，比 legion 27.108 快 1.0%、
-  比 EnTT 28.009 快 4.2%）。`fragmentation` 在框架里第二（0.970，比 legion 0.879
-  慢 10.3%），算上 baseline（0.919）是全表第三。其余 bulk 场景比 hecs 慢 1.6–2.7
-  倍，`shapes-f32x8` 只赢 specs、apecs 与 fennecs。这不是 bench 的选择问题，是
-  标准 API 的逐实体成本。
+- **olmecs 本轮拿两条第一**：`fragmentation`（0.517，快过 legion 0.879 1.7x）与
+  `lifecycle`（27.040，比 legion 27.108 快 0.3%、比 EnTT 28.009 快 3.4%）。
+  `three-components` 与 `many-archetypes` 升到第二。bulk 场景现在只比 hecs 慢
+  1.02–2.09 倍（`sparse-*` 基本打平，`shapes-f32x8` 是唯一还差一倍以上的行）。
 - **shipyard 是双面性最强的。** `many-archetypes` 第一（0.226）、`bulk-spawn`
   第一（21.282），但 `random-access` 是倒数第二（38.562，比 hecs 慢 2.7 倍、
   比 apecs 慢 21.5 倍）。
 - **bevy 的 `shapes-f32x8` 比 `f32x4` 更快**（2.078 vs 2.360，1.14x）——见
   §0.3，这是可复现的布局效应，也是唯一在多列中「加宽反而变快」的框架。
-- **legion 拿走 `fragmentation` 第一（0.879）**、`lifecycle` 第二（27.108），
-  64 M 仍快（0.666）；但 `shapes-f32x8` 是 2.141，比 hecs 慢 73%。
+- **legion 丢掉 `fragmentation` 第一**（0.879 现在是第二），`lifecycle` 仍第二
+  （27.108），64 M 仍快（0.666）；但 `shapes-f32x8` 是 2.141，比 hecs 慢 73%。
 - **specs 在 `sparse-1` 被甩开一个数量级**（96.132），但 `structural` 第一
   （3.769），`lifecycle` 38.917 也快过 bevy 与 shipyard。
 - **apecs 现在可以进排序讨论。** `random-access` 第一（1.792）、`spawn` 第一
@@ -739,9 +823,9 @@ olmecs 这条曲线没有这个台阶，因为它在每个实体上先付了 ~1.
   一个数量级」的那一列。
 - **EnTT 的第一在单实体上。** `random-access` 6.040 第二（只输 apecs 的调优
   cache）、`structural` 15.266 第二（只输 specs 的 `Vec<Option<T>>`）、
-  `many-archetypes` 0.491 第二（只输 shipyard 0.226）；`lifecycle` 28.009 掉到
-  第三（olmecs 26.830、legion 27.108 更快）。它的两组件 `view` 在
-  `sparse-100` 是 1.534，比 hecs 慢 2.9 倍——见 C++ 一节。
+  `many-archetypes` 0.491 第三（shipyard 0.226、olmecs 0.453 更快）；
+  `lifecycle` 28.009 掉到第三（olmecs 27.040、legion 27.108 更快）。它的两组件
+  `view` 在 `sparse-100` 是 1.534，比 hecs 慢 2.9 倍——见 C++ 一节。
 
 只跑一个 `pos_vel` 会把上面每一条都藏掉。
 
@@ -797,22 +881,24 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
 
 ## 7. 哪些能引用，哪些不能
 
-- **olmecs 在本窗口的第一只剩 `lifecycle`**（26.830，比 legion 27.108 快 1.0%、
-  比 EnTT 28.009 快 4.2%）。`fragmentation` 在框架里第二（0.970，比 legion 0.879
-  慢 10.3%）；`random-access` 第三（10.600；apecs 1.792、EnTT 6.040 更快）。其余
-  bulk 场景排在 hecs/bevy/shipyard/legion 之后。这是标准游戏 API 的数字。
-- **`structural` 第三**（19.201；specs 3.769、EnTT 15.266 更快，shipyard 33.635
+- **olmecs 本轮拿两条第一**：`lifecycle`（27.040，比 legion 27.108 快 0.3%、
+  比 EnTT 28.009 快 3.4%）与 `fragmentation`（0.517，快过 legion 0.879 1.7x）。
+  `random-access` 第三（10.718；apecs 1.792、EnTT 6.040 更快），
+  `three-components` 与 `many-archetypes` 第二。其余 bulk 场景比 hecs 慢
+  1.02–2.09 倍（`sparse-*` 基本打平，差距集中在 `shapes-f32x8`）。这是标准游戏
+  API 的数字。
+- **`structural` 第三**（19.965；specs 3.769、EnTT 15.266 更快，shipyard 33.635
   更慢）。只做 add/remove，olmecs 的稀疏集 insert/delete 比 archetype 换表便宜。
-- **查询建立成本很小**：`sparse-*` 摆幅 1.19x，对照 flecs 34x、specs 28x。
-- **规模曲线几乎完全平坦**（1 K–64 M 漂移 1.09x），高度 0.975–1.067 ns/entity，
-  名次 3–5。平坦不等于快。
-- **`spawn` / `bulk-spawn` 是构建轴**：olmecs 58.193 / `n/a`；apecs 27.032 第一，
+- **查询建立成本很小**：`sparse-*` 摆幅 1.21x，对照 flecs 34x、specs 28x。
+- **规模曲线几乎完全平坦**（1 K–64 M 漂移 1.22x），高度 0.654–0.797 ns/entity，
+  名次 3–5；32 M/64 M 与 hecs 同档（0.780/0.797 对 0.783/0.795）。
+- **`spawn` / `bulk-spawn` 是构建轴**：olmecs 59.133 / `n/a`；apecs 27.032 第一，
   批量收益 hecs 1.8x、bevy 2.0x、shipyard 3.5x、legion 5.7x、fennecs 4.7x。
-  olmecs 没有批量 API，所以这一轴的上限是 58.2。
+  olmecs 没有批量 API，所以这一轴的上限是 59.1。
 - **flecs 的固定成本/命中成本权衡**：`sparse-1` 8.471 → `sparse-100` 0.252
   （34x），建世界 581.139 是 hecs（43.663）的 13 倍；但 `lifecycle` 635.010 是末位。
 - **4 M 台阶属于 baseline/hecs，不属于 olmecs**：baseline 1.33x 后 2.17/1.14/1.04，
-  hecs 4 M→16 M 涨 1.43x；olmecs 每个区间都在 ±4% 内（0.99–1.04x）。
+  hecs 4 M→16 M 涨 1.43x；olmecs 每个区间都在 0.97–1.09x。
 - **olmecs 的 SIMD/archetype 引擎不在本表**：它们不通过 `Olmecs` 顶层导出，
   对应 bench 已从 olmecs 仓库删除，所有 benchmark 代码现在都在 `../ecs-benchmark`。
 
@@ -825,16 +911,19 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
 
 仍待处理，按影响排序：
 
-1. **标准 API 的逐实体 bulk 成本**：sparse/shape 行 0.90–1.08 ns（`f32x8` 3.32），
-   比 hecs 慢 1.6–2.7 倍。唯一值得做的方向仍是让 `cmap` 的 join 在内核里走向量
-   路径，属于存储/API 设计变更，不能靠改 bench 解决。
-2. **`despawn` 随 store 数量线性增长**；`lifecycle` 26.830 现在是第一（legion
-   27.108、EnTT 28.009，快 1.0–4.2%），但这仍是个位数百分比的差距，解法是实体
-   位掩码，属于设计变更。
-3. **`fragmentation` 0.970 在框架里第二**，比 legion 慢 10.3%，但仍是
-   `many-archetypes`（0.618）的 1.6 倍：多出来的不是 archetype 数（稀疏集不随它
-   变），而是 9 个组件 store 的缓存足迹。prepared query 对象能再压，但需要新 API。
-4. **`spawn` 58.193、`bulk-spawn` n/a**：标准 API 没有批量构造，逐实体
+1. **标准 API 的逐实体 bulk 成本**：sparse/shape 行 0.56–2.59 ns。§0.2f 把
+   `sparse-*` 与 hecs 的差距压到 1.02–1.20 倍，剩下的 1.3–2.1 倍集中在
+   `shapes-*`，根因是 hecs 的查询循环被 LLVM 自动向量化而 `cmap` 仍是逐字段
+   标量 load/store。下一层要么让 `cmap` 的 join 走 SIMD（API/存储设计变更），
+   要么改用 GHC 的 LLVM 后端（测量协议变更）——两者都不是改 bench 能解决的。
+2. **`despawn` 随 store 数量线性增长**；`lifecycle` 27.040 现在是第一（legion
+   27.108、EnTT 28.009，快 0.3–3.4%），但这是个位数百分比以内的差距，解法是
+   实体位掩码，属于设计变更。
+3. **`fragmentation` 0.517 现在是第一**（legion 0.879 第二），是
+   `many-archetypes`（0.453）的 1.14 倍：多出来的不是 archetype 数（稀疏集不随
+   它变），而是 9 个组件 store 的缓存足迹。prepared query 对象能再压，但需要
+   新 API。
+4. **`spawn` 59.133、`bulk-spawn` n/a**：标准 API 没有批量构造，逐实体
    `spawn` + 每个组件一次 `insertC` 就是上限。apecs 的 27.032 说明纯函数式
    构造可以更快；这是 API 取舍，不是测量问题。
 5. **查 `flecs` 的 64 M 段错误**（64 M 即 SIGSEGV、退出码 139，32 M 正常）；它与
@@ -857,7 +946,7 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
 
 | 框架 | 100 K | 1 M | 4 M |
 |---|---|---|---|
-| olmecs `cmapPar` | 2.22 | 3.63 | 2.79 |
+| olmecs `cmapPar` | 1.67 | 3.58 | 2.08 |
 | bevy_ecs `par_iter` | **3.78** | **8.79** | 1.90 |
 | shipyard `par_iter` | 1.57 | 2.81 | 1.27 |
 | specs `par_join` | 2.49 | 3.73 | **3.29** |
@@ -869,9 +958,11 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
   `QueryState`，speedup 里包含这部分口径差异（见下）。
 - **specs 跨尺寸最稳**（2.49/3.73/3.29）；100 K 的回落是分块开销，4 M 仍领先
   （3.29x）。它的 `par_join` 按存储分块，每块的数据局部性好。
-- **olmecs 2.22/3.63/2.79**：`cmapParWith 8` 把 fused loop 切成 8 段；4 M 时同样
-  受带宽限制。旧版 olmecs-only 表（100 K 2.9x / 1 M 5.1x / 4 M 2.6x）测的是
-  不同 hits 与采集口径，已删除，不与本表混用。
+- **olmecs 1.67/3.58/2.08**：`cmapParWith 8` 把 fused loop 切成 8 段；4 M 时同样
+  受带宽限制。这一行在 2026-12-07 随 §0.2f 重采（serial 变快约 1.36x，parallel 的
+  绝对时间几乎不动，所以 100 K/4 M 的 speedup 从 2.22/2.79 降到 1.67/2.08——
+  speedup 的分母是自家 serial，不是跨框架时间）。旧版 olmecs-only 表（100 K 2.9x /
+  1 M 5.1x / 4 M 2.6x）测的是不同 hits 与采集口径，已删除，不与本表混用。
 - **bare floor 在 100 K 是 0.43x**：rayon 的唤醒/分块成本高于 100 K 实体的
   并行收益；它在 1 M 是 1.64x，4 M 1.50x——floor 本身已在 L3 带宽上，能并行化的
   余量本来就小。这不是 ECS 的错，也不是 rayon 的错，是工作集大小的形状。
@@ -887,9 +978,10 @@ olmecs 把组件的 float 相邻存放（`pos[i*2]`、`pos[i*2+1]`）。交错�
    并行迭代 API。
 
 并行套件是一个**独立的 `ecs-benchmark-par` 二进制**，与单核二进制分开构建。
-2026-12-06 这一轮把并行表也整表重采（`parallel.txt`，同一台机器、`taskset -c 0-7`、
-`RUNS=5`，checksum 与上一版逐行一致）；单核表则在同一天的另一个窗口整表重采
-（见 §0.8）。两者协议不同，不能混读。
+整表在 2026-12-06 重采（`parallel.txt`，同一台机器、`taskset -c 0-7`、`RUNS=5`，
+checksum 与上一版逐行一致）；2026-12-07 只重采了 olmecs 的三行（同一协议、
+`RUNS=5`，bugs 不变），其余框架仍是 12-06 窗口——因此跨框架排序只在同一窗口内
+可比，speedup 列本身不受影响。两者协议不同，不能混读。
 
 ## 10. 内存：世界本身占多少
 
